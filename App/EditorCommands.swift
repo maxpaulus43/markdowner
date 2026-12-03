@@ -40,13 +40,14 @@ enum EditorCommands {
         let line = lines(text, cursor(sel.location))
         let s = text.substring(with: line), ns = s as NSString
         let col = sel.location - line.location
-        var next: String?, markerLength = 0
+        var next: String?, markerLength = 0, number: Int?, indent = "", delimiter = ""
         if let m = first(listRE, s) {
             func g(_ i: Int) -> String { m.range(at: i).location == NSNotFound ? "" : ns.substring(with: m.range(at: i)) }
             // ponytail: the numbers of the items below do not change. Markdown shows them in order anyway.
             let marker = g(2).isEmpty ? "\((Int(g(3)) ?? 0) + 1)" + g(4) : g(2)
             next = g(1) + marker + g(5) + (g(6).isEmpty ? "" : "[ ] ")
             markerLength = m.range.length
+            (number, indent, delimiter) = (Int(g(3)), g(1), g(4))
         } else if let m = first(quoteRE, s) {
             next = ns.substring(with: m.range)
             markerLength = m.range.length
@@ -54,7 +55,26 @@ enum EditorCommands {
         if let next, col >= markerLength {
             // Enter on an empty item ends the list.
             if ns.length == markerLength { return Edit(range: line, text: "", selection: cursor(line.location)) }
-            return Edit(range: sel, text: "\n" + next, selection: cursor(sel.location + 1 + len(next)))
+            var edit = Edit(range: sel, text: "\n" + next, selection: cursor(sel.location + 1 + len(next)))
+            // The numbered items below go up by one. Only when they counted up by one before.
+            // ponytail: stops at an empty line, and a deleted item does not renumber. Markdown shows the numbers in order anyway.
+            if let number {
+                var at = NSMaxRange(line), expect = number + 1, out = text.substring(with: NSRange(location: NSMaxRange(sel), length: max(0, NSMaxRange(line) - NSMaxRange(sel))))
+                while at < text.length {
+                    let l = lines(text, cursor(at + 1)), t = text.substring(with: l), nt = t as NSString
+                    if let m = first(listRE, t), nt.substring(with: m.range(at: 1)) == indent, m.range(at: 3).location != NSNotFound {
+                        guard nt.substring(with: m.range(at: 4)) == delimiter, Int(nt.substring(with: m.range(at: 3))) == expect else { break }
+                        expect += 1
+                        out += "\n" + indent + "\(expect)" + nt.substring(from: NSMaxRange(m.range(at: 3)))
+                        edit.range.length = NSMaxRange(l) - sel.location
+                        edit.text = "\n" + next + out
+                    } else if t.hasPrefix(indent + " ") || t.hasPrefix(indent + "\t") {
+                        out += "\n" + t // a deeper line of the item above
+                    } else { break }
+                    at = NSMaxRange(l)
+                }
+            }
+            return edit
         }
         // "---" directly under text makes a heading in markdown. The user wants a separator: add an empty line above it.
         if first(ruleRE, s) != nil, sel.length == 0, col == ns.length, line.location > 0 {

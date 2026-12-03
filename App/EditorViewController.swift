@@ -419,18 +419,24 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         saveTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in self?.save() }
     }
 
+    private var headerChanging = false
     private func hideHeader(_ hidden: Bool) {
-        guard let nav = navigationController, nav.isNavigationBarHidden != hidden else { return }
+        guard !headerChanging, let nav = navigationController, nav.isNavigationBarHidden != hidden else { return }
+        // The change moves the text, and that calls `scrollViewDidScroll` again. Without this flag the two call each other with no end.
+        headerChanging = true
+        defer { headerChanging = false }
         nav.setNavigationBarHidden(hidden, animated: true)
     }
 
     /// A finger scroll down hides the header. A finger scroll up shows it. So does the top of the note.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard scrollView === textView else { return }
+        guard scrollView === textView, !headerChanging else { return }
         if scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top { return hideHeader(false) }
         guard scrollView.isTracking else { return }
         let v = scrollView.panGestureRecognizer.velocity(in: scrollView).y
-        if abs(v) > 150 { hideHeader(v < 0) }
+        // A note that almost fits on the screen keeps its header. If not, hide and show follow each other and the header flickers.
+        let long = scrollView.contentSize.height > scrollView.bounds.height + 120
+        if abs(v) > 150 { hideHeader(v < 0 && long) }
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
@@ -587,6 +593,26 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             if let h = doc.headings.first(where: { slug($0.title) == dest.dropFirst().lowercased() }) { scroll(to: h.location) }
         } else if let url = URL(string: dest), ["http", "https", "mailto"].contains(url.scheme ?? "") {
             UIApplication.shared.open(url)
+        } else if let path = dest.split(separator: "#").first?.removingPercentEncoding, URL(string: dest)?.scheme == nil {
+            // A link to another note next to this one.
+            let url = URL(fileURLWithPath: path, relativeTo: file.url.deletingLastPathComponent()).standardizedFileURL
+            // Not while this screen still moves in or out, and not under an alert.
+            guard ["md", "markdown", "txt"].contains(url.pathExtension.lowercased()), presentedViewController == nil,
+                  navigationController?.topViewController === self, navigationController?.transitionCoordinator == nil else { return }
+            save()
+            io.async {
+                let ok = FileManager.default.isReadableFile(atPath: url.path)
+                DispatchQueue.main.async {
+                    guard self.presentedViewController == nil, self.navigationController?.topViewController === self else { return }
+                    guard ok else {
+                        let alert = UIAlertController(title: "Cannot Open Note", message: "“\(url.lastPathComponent)” is not there, or the app has no access. Choose the notes folder in Settings.", preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+                        return self.present(alert, animated: true)
+                    }
+                    self.hideHeader(false)
+                    self.navigationController?.pushViewController(EditorViewController(url: url), animated: true)
+                }
+            }
         }
     }
 
@@ -616,6 +642,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     /// Leaves the editor, with any alert on top of it.
     private func leave() {
+        // A note opened from a link goes back to the note with the link.
+        if let nav = navigationController, nav.viewControllers.count > 1 { nav.setNavigationBarHidden(false, animated: false); nav.popViewController(animated: true); return }
         view.window?.layer.add(Slide.from(.fromLeft), forKey: nil)
         navigationController?.presentingViewController?.dismiss(animated: false)
     }

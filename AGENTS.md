@@ -1,6 +1,6 @@
 # Markdowner
 
-A personal iOS markdown editor. One user (the owner). Design model: typora.io (one surface, live preview).
+An iOS markdown editor. It started as a personal app. Since 2026-12-03 the goal is an App Store release. Design model: typora.io (one surface, live preview).
 
 ## Decisions (agreed 2026-12-03)
 
@@ -18,7 +18,7 @@ A personal iOS markdown editor. One user (the owner). Design model: typora.io (o
 | Save | Autosave. No save button. |
 | Lists | `-`, `*`, `+` always show as a bullet. `- [ ]` always shows as a box; a tap ticks it. Enter continues a list; Enter on an empty item ends it. |
 | Keyboard | Bar above the keyboard plus a command panel that takes the place of the keyboard (model: Bear). In a table the panel shows table commands. The commands change the raw table text. |
-| Settings | One sheet (gear button in the browser and in the editor): theme (same as phone / light / dark), font, text size, live preview on/off, notes folder. |
+| Settings | One sheet (gear button in the browser and in the editor): theme (same as phone / light / dark), app icon (light is the default, dark is the other choice), font, text size, live preview on/off, notes folder. |
 | Navigation | A note slides in from the right. Back button and swipe from the left edge both save and close. The header (back, contents, settings) hides when the user scrolls down or types. It shows again when the user scrolls up or is at the top of the note (agreed 2026-12-03). |
 | Conflict | On open and on resume, compare the file on disk with the version loaded. If it changed and there are local edits, show one alert: keep this version / keep the other version / keep both (writes the other as a copy next to the file). |
 
@@ -56,6 +56,8 @@ P1 open (keep the door open)
 
 - Run in the simulator with a note open: `./run.sh Samples/demo.md`
 - Build, install and start on the phone: `./phone.sh`
+- Build the App Store package: `./release.sh` (add `upload` to send it to App Store Connect; raise `CURRENT_PROJECT_VERSION` in `project.yml` first)
+- Draw the app icons again: `swift tools/icon.swift App/Assets.xcassets/AppIcon.appiconset/icon.png` and `swift tools/icon.swift App/Assets.xcassets/AppIconDark.appiconset/icon.png dark`
 - Run the tests: `DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer xcodebuild -project Markdowner.xcodeproj -scheme Markdowner -destination 'platform=iOS Simulator,name=iPhone 17e' -derivedDataPath build test`
 - Debug builds accept `-openPath /path/note.md` to skip the file browser. Debug builds log typing speed with the tag `MDPERF`.
 
@@ -63,12 +65,13 @@ P1 open (keep the door open)
 
 | File | Job |
 |---|---|
-| `App/AppDelegate.swift` | App start, Apple file browser, notes folder bookmark, theme override. |
+| `App/AppDelegate.swift` | App start, Apple file browser, notes folder bookmark, theme override, first start alert (notes folder). |
 | `App/EditorViewController.swift` | Text view, live preview reveal, block overlays, bullets and todo boxes (drawn in `DecoratedFragment`), contents menu, links, keyboard commands, autosave, conflict alert. |
 | `App/EditorCommands.swift` | Pure text functions: Enter in lists and tables, all button commands, table commands. No UI. Tested. |
 | `App/KeyboardBar.swift` | Bar above the keyboard and the command panel. |
 | `App/Highlighter.swift` | Code colors. One generic tokenizer for all languages. |
-| `App/Settings.swift` | Settings values (UserDefaults) and the settings sheet (SwiftUI). |
+| `App/Settings.swift` | Settings values (UserDefaults) and the settings sheet (SwiftUI), with version and licenses. |
+| `App/Licenses.txt`, `App/PrivacyInfo.xcprivacy` | Open source licenses shown in Settings. Apple privacy file (no data collected, UserDefaults reason CA92.1). |
 | `App/MarkdownStyler.swift` | Markdown source to attribute ranges, hideable markers, blocks, headings. Has the fast path for typing (`update`). |
 | `App/Blocks.swift` | Table, image, code and Mermaid views. Image downsampling. Mermaid and SVG renderer (hidden web view). Long press opens Quick Look. |
 | `App/TableEditor.swift` | The table editor view: grid, one text field over the active cell, row and column handles with menus. Changes only its `TableModel`. `EditorViewController.tableChanged` writes the model back as markdown. |
@@ -78,19 +81,29 @@ How live preview works: the text view always holds the raw markdown. Markers get
 
 ## Status (2026-12-03)
 
-Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, SVG images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, code colors and code side scroll, bullets, todo boxes with tap, separator, Enter continues lists, keyboard bar, command panel (text and table), settings sheet with theme picker, long press on an image opens Apple's viewer, swipe from the left edge goes back, 22 unit tests, table editor (cells, Return, menus, table in a list item, new table from the panel, toggle off, dark mode, select and move many rows or columns, delete many; proof 22 to 29). Header hides on scroll down and on typing (proof 30, 31). Apple Notes is not in the iOS simulator, so the Notes behavior comes from memory, not from a test there.
+Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, SVG images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, code colors and code side scroll, bullets, todo boxes with tap, separator, Enter continues lists, keyboard bar, command panel (text and table), settings sheet with theme picker, long press on an image opens Apple's viewer, swipe from the left edge goes back, 22 unit tests, table editor (cells, Return, menus, table in a list item, new table from the panel, toggle off, dark mode, select and move many rows or columns, delete many; proof 22 to 29). Header hides on scroll down and on typing (proof 30, 31). App Store work (proof 32 to 38): a link to another note opens it and back returns, numbered items below a new item go up by one, alert for a file that is not text, first start alert, licenses screen, app icon. App icon choice in Settings (light or dark, proof 38). A 3.9 MB note and an empty note open. `./release.sh` builds the archive; no upload was done. Apple Notes is not in the iOS simulator, so the Notes behavior comes from memory, not from a test there.
 
 Not checked yet, needs the real phone: network drive (SMB), iCloud Drive, notes folder bookmark, Quick Look for a picture on a network drive, scroll smoothness and battery on a device.
 
-Known gaps: the back swipe does not follow the finger (it starts when the finger lifts), code colors are simple (keywords, strings, numbers, comments), remote SVG and dark mode colors inside SVG are not checked, relative links to other notes do not open, the numbers of a numbered list do not renumber, a full restyle of a 1 MB note takes about 1 second on open.
+Known gaps: the back swipe does not follow the finger (it starts when the finger lifts), code colors are simple (keywords, strings, numbers, comments), remote SVG and dark mode colors inside SVG are not checked, a numbered list renumbers only on Enter (not on delete, not across empty lines), a full restyle of a 1 MB note takes about 1 second on open.
 
 Lesson: the text view's layout runs after an edit, not during it. After each text or style change call `placeOverlays()` (it does `layoutIfNeeded` first). If not, block views sit at the old position.
+
+Lesson from the header: `setNavigationBarHidden` changes the safe area, and that calls `scrollViewDidScroll` again. Hide and show then call each other until the stack is full (crash on the phone, 2026-12-03). `headerChanging` in `hideHeader` stops that.
+
+Crash logs from the phone: `xcrun devicectl device info files --device <id> --domain-type systemCrashLogs`, then `devicectl device copy from` with the same domain.
 
 Lessons from the table editor:
 - When a text view inside the note's text view lets go of the keyboard, UIKit gives the keyboard to the note's text view. `TableEditor.closing` stops that.
 - Write the table to the note (`onChange`) before the layout pass (`onLayout`). The layout pass loads the note's table into the view. The wrong order throws the change away.
 - `protectTable` in `EditorViewController` refuses note edits that would break the hidden table source.
 - `textView.replace(_:withText:)` goes through the keyboard code. iOS sometimes changed `---` to a long dash there, also with smart dashes off. `perform` checks the result and writes the exact text again.
+
+## App Store (state 2026-12-03)
+
+- Support and privacy pages: `/Users/me/c/markdowner-support` (same pattern as `little-strokes-support`). Not pushed yet. Planned address: `https://maxpaul.us/markdowner-support/`.
+- Still the owner's job: test on the phone (list above), create the app in App Store Connect, store text, screenshots, TestFlight, submit.
+- Seen one time and not repeated: after link, back, and the "Cannot Open Note" alert, the editor closed by itself in the simulator. Guards were added in `open(_:)`. Watch for it.
 
 ## Open risks (check early, report with proof)
 

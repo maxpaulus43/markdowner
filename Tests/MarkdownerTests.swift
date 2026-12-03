@@ -181,6 +181,8 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(enter("> a|||"), "> a\n> |||")
         XCTAssertEqual(enter("- a\n- |||"), "- a\n|||") // empty item ends the list
         XCTAssertNil(enter("plain|||"))
+        XCTAssertEqual(enter("1. a|||\n2. b\n   more\n3. c\n\n4. d"), "1. a\n2. |||\n3. b\n   more\n4. c\n\n4. d") // items below go up by one
+        XCTAssertEqual(enter("1. a|||\n1. b"), "1. a\n2. |||\n1. b") // a list that does not count up stays as it is
     }
 
     func testEnterAfterDashesMakesASeparator() {

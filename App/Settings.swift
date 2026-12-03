@@ -13,6 +13,8 @@ enum Settings {
     /// Changes when the editor must draw the text again.
     static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview) \(richTables)" }
 
+    static var licenses: String { Bundle.main.url(forResource: "Licenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
+
     static func present(from vc: UIViewController) {
         let host = UIHostingController(rootView: SettingsView())
         host.sheetPresentationController?.detents = [.medium(), .large()]
@@ -28,6 +30,8 @@ struct SettingsView: View {
     @AppStorage("richTables") private var richTables = true
     @AppStorage("notesFolderName") private var folder = ""
     @State private var picking = false
+    @State private var licenses = false
+    @State private var darkIcon = UIApplication.shared.alternateIconName != nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -39,6 +43,11 @@ struct SettingsView: View {
                         Text("Light").tag(1)
                         Text("Dark").tag(2)
                     }.pickerStyle(.segmented)
+                    Picker("App Icon", selection: $darkIcon) {
+                        Text("Light").tag(false)
+                        Text("Dark").tag(true)
+                    }
+                    .onChange(of: darkIcon) { _, dark in UIApplication.shared.setAlternateIconName(dark ? "AppIconDark" : nil) }
                 }
                 Section("Text") {
                     Picker("Font", selection: $font) {
@@ -58,8 +67,15 @@ struct SettingsView: View {
                 } footer: {
                     Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Now: \(folder)")
                 }
+                Section("About") {
+                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                    Button("Licenses") { licenses = true }
+                }
             }
             .navigationTitle("Settings")
+            .navigationDestination(isPresented: $licenses) {
+                ScrollView { Text(Settings.licenses).font(.footnote).padding() }.navigationTitle("Licenses")
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
