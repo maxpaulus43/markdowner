@@ -192,9 +192,52 @@ enum EditorCommands {
         return NSUnionRange(rows[d - 1], rows[rows.count - 1])
     }
 
+    private static func tableEdit(_ c: Command, _ text: NSString, _ sel: NSRange, enter: Bool = false) -> Edit? {
+        guard let range = tableRange(in: text, at: sel.location), var t = TableModel(markdown: text.substring(with: range)) else { return nil }
+        // Where the cursor is.
+        let before = text.substring(with: NSRange(location: range.location, length: sel.location - range.location)).components(separatedBy: "\n")
+        var row = max(0, before.count - 2)
+        let line = before[before.count - 1]
+        let lead = line.trimmingCharacters(in: .whitespaces).hasPrefix("|") ? 1 : 0
+        var col = min(max(TableModel.split(line).count - 1 - lead, 0), t.cols - 1)
+        // Enter on an empty last row removes the row and leaves the table.
+        if enter, row > 0, row == t.rows.count - 1, t.rows[row].allSatisfy(\.isEmpty) {
+            t.rows.removeLast()
+            let out = t.markdown().text
+            return Edit(range: range, text: out + "\n", selection: cursor(range.location + len(out) + 1))
+        }
+        guard t.apply(c, row: &row, col: &col) else { return nil }
+        let out = t.markdown()
+        return Edit(range: range, text: out.text, selection: cursor(range.location + out.ends[row][col]))
+    }
+}
+
+/// A table as rows of cells. Reads and writes the markdown text. Used by the raw table commands and by the table editor.
+struct TableModel: Equatable {
+    /// rows[0] is the header. Each cell is markdown text. A "|" in a cell has no backslash here.
+    var rows: [[String]]
+    /// One entry for each column: "" (not set), "l", "r" or "lr" (center).
+    var align: [String]
+    var cols: Int { align.count }
+    /// The same table with no spaces around the cell text. Two tables with equal `trimmed` are the same markdown.
+    var trimmed: TableModel { TableModel(rows: rows.map { $0.map { $0.trimmingCharacters(in: .whitespaces) } }, align: align) }
+
+    init(rows: [[String]], align: [String]) { self.rows = rows; self.align = align }
+
+    /// Nil when the text is not a table. Lines can start with a list indent or a quote mark.
+    init?(markdown: String) {
+        let src = markdown.components(separatedBy: "\n").map { $0.replacingOccurrences(of: "^[ \\t]*(>[ \\t]?)*", with: "", options: .regularExpression) }
+        guard src.count >= 2 else { return nil }
+        rows = [TableModel.cells(src[0])] + src.dropFirst(2).map(TableModel.cells)
+        align = TableModel.cells(src[1]).map { ($0.hasPrefix(":") ? "l" : "") + ($0.hasSuffix(":") ? "r" : "") }
+        let n = max(rows.map(\.count).max() ?? 1, 1)
+        rows = rows.map { $0 + Array(repeating: "", count: n - $0.count) }
+        align = Array((align + Array(repeating: "", count: n)).prefix(n))
+    }
+
     /// Splits a row at each "|" that has no backslash before it.
     /// ponytail: a "|" inside inline code counts as a column border.
-    private static func split(_ line: String) -> [String] {
+    static func split(_ line: String) -> [String] {
         var out: [String] = [], cur = "", escaped = false
         for ch in line {
             if ch == "|", !escaped { out.append(cur); cur = "" } else { cur.append(ch) }
@@ -204,29 +247,15 @@ enum EditorCommands {
     }
 
     private static func cells(_ line: String) -> [String] {
-        var parts = split(line).map { $0.trimmingCharacters(in: .whitespaces) }
+        var parts = split(line).map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\|", with: "|") }
         if parts.first == "" { parts.removeFirst() }
         if parts.last == "" { parts.removeLast() }
         return parts
     }
 
-    private static func tableEdit(_ c: Command, _ text: NSString, _ sel: NSRange, enter: Bool = false) -> Edit? {
-        guard let range = tableRange(in: text, at: sel.location) else { return nil }
-        let src = text.substring(with: range).components(separatedBy: "\n")
-        var rows = [cells(src[0])] + src.dropFirst(2).map(cells)
-        var align = cells(src[1]).map { ($0.hasPrefix(":") ? "l" : "") + ($0.hasSuffix(":") ? "r" : "") }
-        let cols = max(rows.map(\.count).max() ?? 1, 1)
-        rows = rows.map { $0 + Array(repeating: "", count: cols - $0.count) }
-        align = Array((align + Array(repeating: "", count: cols)).prefix(cols))
-
-        // Where the cursor is.
-        let before = text.substring(with: NSRange(location: range.location, length: sel.location - range.location)).components(separatedBy: "\n")
-        var row = max(0, before.count - 2)
-        let lead = before[before.count - 1].trimmingCharacters(in: .whitespaces).hasPrefix("|") ? 1 : 0
-        var col = min(max(split(before[before.count - 1]).count - 1 - lead, 0), cols - 1)
+    /// Runs a table command at the cell (row, col) and moves (row, col) to the cell to edit next. False = not possible.
+    mutating func apply(_ c: Command, row: inout Int, col: inout Int) -> Bool {
         let last = rows.count - 1, blank = Array(repeating: "", count: cols)
-        var leave = false
-
         switch c {
         case .rowAbove: row = max(row, 1); rows.insert(blank, at: row)
         case .rowBelow: row += 1; rows.insert(blank, at: row)
@@ -235,61 +264,82 @@ enum EditorCommands {
             for i in rows.indices { rows[i].insert("", at: col) }
             align.insert("", at: col)
         case .deleteRow:
-            guard row > 0 else { return nil }
+            guard row > 0 else { return false }
             rows.remove(at: row); row = min(row, rows.count - 1)
         case .deleteCol:
-            guard cols > 1 else { return nil }
+            guard cols > 1 else { return false }
             for i in rows.indices { rows[i].remove(at: col) }
-            align.remove(at: col); col = min(col, cols - 2)
+            align.remove(at: col); col = min(col, cols - 1)
         case .rowUp:
-            guard row > 1 else { return nil }
+            guard row > 1 else { return false }
             rows.swapAt(row, row - 1); row -= 1
         case .rowDown:
-            guard row > 0, row < last else { return nil }
+            guard row > 0, row < last else { return false }
             rows.swapAt(row, row + 1); row += 1
         case .colMoveLeft, .colMoveRight:
             let to = c == .colMoveLeft ? col - 1 : col + 1
-            guard to >= 0, to < cols else { return nil }
+            guard to >= 0, to < cols else { return false }
             for i in rows.indices { rows[i].swapAt(col, to) }
             align.swapAt(col, to); col = to
         case .alignLeft: align[col] = "l"
         case .alignCenter: align[col] = "lr"
         case .alignRight: align[col] = "r"
         case .cellUp:
-            guard row > 0 else { return nil }
+            guard row > 0 else { return false }
             row -= 1
         case .cellDown:
-            // Enter on an empty last row removes the row and leaves the table.
-            if enter, row > 0, row == last, rows[row] == blank { rows.removeLast(); leave = true }
-            else { if row == last { rows.append(blank) }; row += 1 }
+            if row == last { rows.append(blank) }
+            row += 1
         case .cellLeft:
-            if col > 0 { col -= 1 } else if row > 0 { row -= 1; col = cols - 1 } else { return nil }
+            if col > 0 { col -= 1 } else if row > 0 { row -= 1; col = cols - 1 } else { return false }
         case .cellRight:
             if col < cols - 1 { col += 1 } else { if row == last { rows.append(blank) }; row += 1; col = 0 }
-        default: return nil
+        default: return false
         }
+        return true
+    }
 
-        // Write the table again with even columns. Remember where each cell ends.
-        let n = align.count
-        let width = (0..<n).map { c in max(3, rows.map { $0[c].count }.max() ?? 0) }
+    /// Moves the rows (or columns) in `r` so that they start in front of the old index `to` (0...count). Gives their new place.
+    mutating func move(_ r: ClosedRange<Int>, to: Int, rows isRows: Bool) -> ClosedRange<Int> {
+        let start = to > r.upperBound ? to - r.count : min(to, r.lowerBound)
+        func moved<T>(_ a: [T]) -> [T] {
+            var rest = a
+            rest.removeSubrange(r)
+            rest.insert(contentsOf: a[r], at: start)
+            return rest
+        }
+        if isRows { rows = moved(rows) } else { rows = rows.map(moved); align = moved(align) }
+        return start...(start + r.count - 1)
+    }
+
+    mutating func delete(_ r: ClosedRange<Int>, rows isRows: Bool) {
+        if isRows { rows.removeSubrange(r) } else {
+            for i in rows.indices { rows[i].removeSubrange(r) }
+            align.removeSubrange(r)
+        }
+    }
+
+    /// The table as markdown with even columns. `ends` = where each cell's text ends (UTF-16 offset in `text`).
+    func markdown() -> (text: String, ends: [[Int]]) {
+        let cells = rows.map { $0.map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "|", with: "\\|") } }
+        let width = (0..<cols).map { c in max(3, cells.map { $0[c].count }.max() ?? 0) }
         var out = "", ends: [[Int]] = []
-        for (r, cellsInRow) in rows.enumerated() {
+        for (r, row) in cells.enumerated() {
             var rowEnds: [Int] = []
             out += "|"
-            for (i, cell) in cellsInRow.enumerated() {
+            for (i, cell) in row.enumerated() {
                 out += " " + cell
-                rowEnds.append(len(out))
+                rowEnds.append((out as NSString).length)
                 out += String(repeating: " ", count: width[i] - cell.count) + " |"
             }
             ends.append(rowEnds)
             if r == 0 {
-                out += "\n|" + (0..<n).map { i in
+                out += "\n|" + (0..<cols).map { i in
                     " " + (align[i].hasPrefix("l") ? ":" : "-") + String(repeating: "-", count: width[i] - 2) + (align[i].hasSuffix("r") ? ":" : "-") + " |"
                 }.joined()
             }
-            if r < rows.count - 1 { out += "\n" }
+            if r < cells.count - 1 { out += "\n" }
         }
-        if leave { return Edit(range: range, text: out + "\n", selection: cursor(range.location + len(out) + 1)) }
-        return Edit(range: range, text: out, selection: cursor(range.location + ends[row][col]))
+        return (out, ends)
     }
 }

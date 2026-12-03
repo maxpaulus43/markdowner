@@ -17,6 +17,8 @@ struct Theme {
     var size: CGFloat = UIFont.preferredFont(forTextStyle: .body).pointSize * Settings.textScale
     var design = Settings.design
     var livePreview = Settings.livePreview
+    /// Tables stay a grid while you edit them. Off: a table becomes raw text when the cursor enters it.
+    var richTables = Settings.richTables && Settings.livePreview
     var text = UIColor.label
     var marker = UIColor.tertiaryLabel
     var link = UIColor.link
@@ -40,10 +42,8 @@ struct Theme {
 
 struct Span { let reveal: NSRange; let markers: [NSRange] }
 
-struct TableData { var header: [String]; var rows: [[String]]; var alignments: [NSTextAlignment] }
-
 enum BlockKind {
-    case table(TableData)
+    case table(TableModel)
     case image(source: String, alt: String)
     case mermaid(String)
     case code(text: String, language: String?)
@@ -93,7 +93,7 @@ struct StyledDoc {
 
     /// Re-applies all attributes inside `range`. `revealed` says if the cursor is in a span or block.
     func apply(to storage: NSMutableAttributedString, in range: NSRange, theme: Theme,
-               revealed: (NSRange) -> Bool, blockHeight: (Block) -> CGFloat) {
+               revealed: (NSRange) -> Bool, blockRevealed: ((Block) -> Bool)? = nil, blockHeight: (Block) -> CGFloat) {
         storage.setAttributes(theme.base, range: range)
         for op in ops {
             let r = NSIntersectionRange(op.range, range)
@@ -106,7 +106,7 @@ struct StyledDoc {
             }
         }
         let ns = storage.string as NSString
-        for block in blocks where NSIntersectionRange(block.range, range).length > 0 && NSMaxRange(block.range) <= ns.length && !revealed(block.range) {
+        for block in blocks where NSIntersectionRange(block.range, range).length > 0 && NSMaxRange(block.range) <= ns.length && !(blockRevealed?(block) ?? revealed(block.range)) {
             // First line reserves the height of the overlay view. The other lines collapse.
             // Whole lines: a block inside a list has spaces before it, and the line height comes from the first character of the line.
             let first = ns.lineRange(for: NSRange(location: block.range.location, length: 0))
@@ -367,14 +367,8 @@ final class MarkdownStyler {
 
         case let table as Markdown.Table:
             guard let r = range(table) else { break }
-            func cells<S: Sequence>(_ s: S) -> [String] where S.Element == Markdown.Table.Cell {
-                // Trim: inside a list, `format()` puts the list indent before the text.
-                s.map { $0.children.map { $0.format() }.joined().trimmingCharacters(in: .whitespaces) }
-            }
-            let data = TableData(
-                header: cells(table.head.cells),
-                rows: table.body.rows.map { cells($0.cells) },
-                alignments: table.columnAlignments.map { $0 == .center ? .center : $0 == .right ? .right : .left })
+            // The cells come from the source text, not from the parser. Then an edit writes back exactly what the user typed.
+            guard let data = TableModel(markdown: string(r)) else { break }
             add(r, [.font: theme.font(size: ctx.size, mono: true)]) // raw table: columns line up
             doc.blocks.append(Block(range: r, kind: .table(data), key: "table:" + string(r)))
 

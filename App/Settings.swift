@@ -9,8 +9,9 @@ enum Settings {
     static var design: UIFontDescriptor.SystemDesign { [.default, .serif, .rounded, .monospaced][min(max(d.integer(forKey: "font"), 0), 3)] }
     static var textScale: CGFloat { let v = d.double(forKey: "textScale"); return v == 0 ? 1 : v }
     static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
+    static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
     /// Changes when the editor must draw the text again.
-    static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview)" }
+    static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview) \(richTables)" }
 
     static func present(from vc: UIViewController) {
         let host = UIHostingController(rootView: SettingsView())
@@ -24,6 +25,7 @@ struct SettingsView: View {
     @AppStorage("font") private var font = 0
     @AppStorage("textScale") private var textScale = 1.0
     @AppStorage("livePreview") private var livePreview = true
+    @AppStorage("richTables") private var richTables = true
     @AppStorage("notesFolderName") private var folder = ""
     @State private var picking = false
     @Environment(\.dismiss) private var dismiss
@@ -47,6 +49,7 @@ struct SettingsView: View {
                     }
                     Stepper("Size: \(Int((textScale * 100).rounded())) %", value: $textScale, in: 0.8...1.6, step: 0.1)
                     Toggle("Live Preview", isOn: $livePreview)
+                    Toggle("Table Editor", isOn: $richTables).disabled(!livePreview)
                 }
                 Section {
                     Button(folder.isEmpty ? "Choose Notes Folder…" : "Change Notes Folder…") { picking = true }

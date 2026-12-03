@@ -1,0 +1,406 @@
+import UIKit
+
+/// A table you edit in place (model: Apple Notes). Tap a cell to type. Return goes to the next cell.
+/// A handle above the column and a handle left of the row: a tap selects the column or row, a second tap opens the menu,
+/// a drag moves it. The two dots on the selection make it larger (more rows or columns).
+/// The view only changes its `model`. The editor screen writes the model back to the note as markdown.
+final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelegate {
+    /// Room above the grid for the column handle, and left of it for the row handle.
+    static let top: CGFloat = 24, left: CGFloat = 20
+    /// The table that has the keyboard now.
+    static weak var active: TableEditor?
+
+    private(set) var model: TableModel
+    var onChange: ((TableEditor) -> Void)?
+    var onLayout: ((TableEditor) -> Void)?
+    var onDelete: ((TableEditor) -> Void)?
+
+    private let styler: MarkdownStyler
+    private var layout: TableView.Layout
+    private let grid: TableView
+    private let scroll = UIScrollView()
+    private let field = UITextView()
+    private let colHandle = Handle(), rowHandle = Handle()
+    private var cell: (row: Int, col: Int)?
+    /// Whole rows or whole columns that are selected.
+    private var selection: (rows: Bool, range: ClosedRange<Int>)?
+    private let outline = UIView()
+    private let dots = [Dot(), Dot()]
+    /// A picture of the selection that follows the finger, and the line that shows where it goes.
+    private var lift: UIView?
+    private var liftStart = CGPoint.zero, dropIndex = 0
+    private let marker = UIView()
+    private lazy var editMenu = UIEditMenuInteraction(delegate: self)
+    private lazy var bar = KeyboardBar(keys: [.cellLeft, .cellRight, .cellUp, .cellDown, .bold, .italic, .code, .strike, .link].map(Key.cmd)) { [weak self] in self?.press($0) }
+
+    var height: CGFloat { layout.size.height + TableEditor.top + 12 }
+
+    /// The active cell in this view's coordinates.
+    var activeRect: CGRect? { cell == nil ? nil : scroll.convert(field.frame, to: self) }
+
+    init(model: TableModel, styler: MarkdownStyler, frame: CGRect) {
+        self.model = model
+        self.styler = styler
+        layout = TableView.Layout(model, styler: styler)
+        grid = TableView(layout: layout)
+        super.init(frame: frame)
+        scroll.frame = bounds.inset(by: UIEdgeInsets(top: 0, left: TableEditor.left, bottom: 0, right: 0)) // the row handle stays left of the scrolling grid
+        scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        scroll.contentInsetAdjustmentBehavior = .never
+        addSubview(scroll)
+        scroll.addSubview(grid)
+        grid.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+
+        field.delegate = self
+        field.isScrollEnabled = false
+        field.textContainerInset = UIEdgeInsets(top: TableView.Layout.pad.height - 1, left: TableView.Layout.pad.width - 1, bottom: 0, right: 0)
+        field.textContainer.lineFragmentPadding = 0
+        field.backgroundColor = .systemBackground
+        field.layer.borderWidth = 2
+        field.layer.borderColor = UIColor.tintColor.cgColor
+        field.returnKeyType = .next
+        field.smartDashesType = .no
+        field.smartQuotesType = .no
+        field.inputAccessoryView = bar
+        scroll.addSubview(field)
+        outline.layer.borderWidth = 2
+        outline.layer.borderColor = UIColor.tintColor.cgColor
+        outline.isUserInteractionEnabled = false
+        marker.backgroundColor = .tintColor
+        marker.isHidden = true
+        scroll.addSubview(outline)
+        scroll.addSubview(marker)
+        rowHandle.accessibilityLabel = "Row"
+        colHandle.accessibilityLabel = "Column"
+        scroll.addSubview(colHandle)
+        addSubview(rowHandle)
+        for h in [colHandle, rowHandle] {
+            h.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTapped)))
+            h.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePanned)))
+        }
+        for d in dots {
+            d.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dotPanned)))
+            scroll.addSubview(d)
+        }
+        addInteraction(editMenu)
+        isAccessibilityElement = false
+        relayout()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: - Layout
+
+    private func rect(_ row: Int, _ col: Int) -> CGRect {
+        CGRect(x: layout.colW[..<col].reduce(0, +), y: TableEditor.top + layout.rowH[..<row].reduce(0, +),
+               width: layout.colW[col], height: layout.rowH[row])
+    }
+
+    private func relayout() {
+        layout = TableView.Layout(model, styler: styler, raw: cell)
+        grid.table = layout
+        grid.frame.origin = CGPoint(x: 0, y: TableEditor.top)
+        scroll.contentSize = CGSize(width: layout.size.width + 8, height: layout.size.height + TableEditor.top)
+        field.isHidden = cell == nil
+        if let c = cell { field.frame = rect(c.row, c.col).insetBy(dx: 0.5, dy: 0.5) }
+
+        if let s = selection, s.range.upperBound >= (s.rows ? model.rows.count : model.cols) { selection = nil } // the table got smaller
+        let sel = selectionRect
+        outline.isHidden = sel == nil
+        dots.forEach { $0.isHidden = sel == nil }
+        colHandle.isHidden = selection.map { $0.rows } ?? (cell == nil)
+        rowHandle.isHidden = selection.map { !$0.rows } ?? (cell == nil)
+        if let s = selection, let sel {
+            outline.frame = sel
+            if s.rows {
+                let x = min(sel.midX, scroll.contentOffset.x + scroll.bounds.width / 2)
+                dots[0].center = CGPoint(x: x, y: sel.minY)
+                dots[1].center = CGPoint(x: x, y: sel.maxY)
+                rowHandle.show(CGRect(x: TableEditor.left - 16, y: sel.minY, width: 16, height: sel.height), selected: true, vertical: true)
+            } else {
+                dots[0].center = CGPoint(x: sel.minX, y: sel.midY)
+                dots[1].center = CGPoint(x: sel.maxX, y: sel.midY)
+                colHandle.show(CGRect(x: sel.minX, y: TableEditor.top - 16, width: sel.width, height: 16), selected: true, vertical: false)
+            }
+        } else if let c = cell {
+            let r = rect(c.row, c.col)
+            colHandle.show(CGRect(x: r.midX - 17, y: TableEditor.top / 2 - 9, width: 34, height: 18), selected: false, vertical: false)
+            rowHandle.show(CGRect(x: TableEditor.left / 2 - 9, y: r.midY - 17, width: 18, height: 34), selected: false, vertical: true)
+        }
+    }
+
+    /// The selected rows or columns, in the coordinates of the scrolling part.
+    private var selectionRect: CGRect? {
+        guard let s = selection else { return nil }
+        let lo = s.range.lowerBound, hi = s.range.upperBound
+        return s.rows ? rect(lo, 0).union(rect(hi, model.cols - 1)) : rect(0, lo).union(rect(model.rows.count - 1, hi))
+    }
+
+    // MARK: - Selection, drag and menu
+
+    func clearSelection() {
+        guard selection != nil else { return }
+        selection = nil
+        relayout()
+    }
+
+    private func select(rows: Bool, _ range: ClosedRange<Int>) {
+        selection = (rows, range)
+        if field.isFirstResponder { endCell() } else { relayout() } // the end of the cell edit does the layout
+    }
+
+    /// The row or column at a place in the grid (`v` = x or y).
+    private func index(_ v: CGFloat, _ sizes: [CGFloat]) -> Int {
+        var i = 0, end = sizes.first ?? 0
+        while i < sizes.count - 1, v > end { i += 1; end += sizes[i] }
+        return i
+    }
+
+    /// First tap: select the row or column. Tap on a selected handle: the menu.
+    @objc private func handleTapped(_ g: UITapGestureRecognizer) {
+        let rows = g.view === rowHandle
+        if let s = selection, s.rows == rows, let v = g.view {
+            let config = UIEditMenuConfiguration(identifier: nil, sourcePoint: v.convert(CGPoint(x: v.bounds.midX, y: v.bounds.minY), to: self))
+            config.preferredArrowDirection = .down // the menu goes above the handle, not on the table
+            editMenu.presentEditMenu(with: config)
+        } else if let c = cell {
+            select(rows: rows, rows ? c.row...c.row : c.col...c.col)
+        }
+    }
+
+    /// Drag on a dot: more or fewer rows or columns.
+    @objc private func dotPanned(_ g: UIPanGestureRecognizer) {
+        guard let s = selection else { return }
+        let p = g.location(in: grid)
+        let i = s.rows ? index(p.y, layout.rowH) : index(p.x, layout.colW)
+        let range = g.view === dots[0] ? min(i, s.range.upperBound)...s.range.upperBound : s.range.lowerBound...max(i, s.range.lowerBound)
+        guard range != s.range else { return }
+        selection = (s.rows, range)
+        relayout()
+    }
+
+    /// Drag on a handle: moves the selected rows or columns.
+    /// ponytail: the table does not scroll while you drag. Add auto-scroll if wide tables need it.
+    @objc private func handlePanned(_ g: UIPanGestureRecognizer) {
+        let rows = g.view === rowHandle
+        switch g.state {
+        case .began:
+            if selection?.rows != rows, let c = cell { select(rows: rows, rows ? c.row...c.row : c.col...c.col) }
+            guard let s = selection, s.rows == rows, let r = selectionRect,
+                  let picture = grid.resizableSnapshotView(from: scroll.convert(r, to: grid), afterScreenUpdates: false, withCapInsets: .zero) else { return }
+            picture.frame = r
+            picture.layer.borderWidth = 2
+            picture.layer.borderColor = UIColor.tintColor.cgColor
+            picture.layer.shadowOpacity = 0.25
+            picture.layer.shadowRadius = 6
+            picture.alpha = 0.9
+            scroll.addSubview(picture)
+            lift = picture
+            liftStart = picture.center
+            dropIndex = s.range.lowerBound
+            UISelectionFeedbackGenerator().selectionChanged()
+        case .changed:
+            guard let lift, let s = selection else { return }
+            let t = g.translation(in: scroll), p = g.location(in: grid)
+            lift.center = CGPoint(x: liftStart.x + (rows ? 0 : t.x), y: liftStart.y + (rows ? t.y : 0))
+            // The nearest border between two rows or columns.
+            let sizes = rows ? layout.rowH : layout.colW, v = rows ? p.y : p.x
+            var b = 0, edge: CGFloat = 0
+            while b < sizes.count, v > edge + sizes[b] / 2 { edge += sizes[b]; b += 1 }
+            if b != dropIndex { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+            dropIndex = b
+            let stays = b >= s.range.lowerBound && b <= s.range.upperBound + 1
+            marker.isHidden = stays
+            marker.frame = rows ? CGRect(x: 0, y: TableEditor.top + edge - 1.5, width: layout.size.width, height: 3)
+                                : CGRect(x: edge - 1.5, y: TableEditor.top, width: 3, height: layout.size.height)
+        case .ended, .cancelled, .failed:
+            guard let lift, let s = selection else { return }
+            lift.removeFromSuperview()
+            self.lift = nil
+            marker.isHidden = true
+            guard g.state == .ended else { return }
+            let before = model
+            selection = (rows, model.move(s.range, to: dropIndex, rows: rows))
+            if model != before { onChange?(self) }
+            relayout()
+        default: break
+        }
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard let s = selection else { return nil }
+        let lo = s.range.lowerBound, hi = s.range.upperBound, n = s.range.count
+        func item(_ title: String, _ symbol: String, delete: Bool = false, _ run: @escaping (TableEditor) -> Void) -> UIAction {
+            UIAction(title: title, image: UIImage(systemName: symbol), attributes: delete ? .destructive : []) { [weak self] _ in if let self { run(self) } }
+        }
+        var items: [UIAction]
+        if s.rows {
+            items = [item("Add Row Above", "arrow.up.to.line") { $0.insert(.rowAbove, at: lo) },
+                     item("Add Row Below", "arrow.down.to.line") { $0.insert(.rowBelow, at: hi) }]
+            if n < model.rows.count { items.append(item(n == 1 ? "Delete Row" : "Delete \(n) Rows", "trash", delete: true) { $0.deleteSelection() }) }
+        } else {
+            items = [item("Add Column Before", "arrow.left.to.line") { $0.insert(.colLeft, at: lo) },
+                     item("Add Column After", "arrow.right.to.line") { $0.insert(.colRight, at: hi) }]
+            for (title, symbol, value) in [("Align Left", "text.alignleft", "l"), ("Align Center", "text.aligncenter", "lr"), ("Align Right", "text.alignright", "r")] {
+                items.append(item(title, symbol) { e in
+                    for c in lo...hi { e.model.align[c] = value }
+                    e.onChange?(e)
+                    e.relayout()
+                })
+            }
+            if n < model.cols { items.append(item(n == 1 ? "Delete Column" : "Delete \(n) Columns", "trash", delete: true) { $0.deleteSelection() }) }
+        }
+        items.append(item("Delete Table", "trash", delete: true) { e in
+            e.selection = nil
+            e.onDelete?(e)
+        })
+        return UIMenu(children: items)
+    }
+
+    /// Adds one row or column next to the selection and selects the new one.
+    private func insert(_ c: Command, at i: Int) {
+        guard let s = selection else { return }
+        var row = s.rows ? i : 0, col = s.rows ? 0 : i
+        guard model.apply(c, row: &row, col: &col) else { return }
+        selection = (s.rows, s.rows ? row...row : col...col)
+        changed()
+    }
+
+    private func deleteSelection() {
+        guard let s = selection else { return }
+        model.delete(s.range, rows: s.rows)
+        selection = nil
+        changed()
+    }
+
+    /// First the note text, then the layout: the layout pass compares this table with the note.
+    private func changed() {
+        onChange?(self)
+        relayout()
+        onLayout?(self)
+    }
+
+    // MARK: - Cells
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        let p = g.location(in: grid)
+        focus(index(p.y, layout.rowH), index(p.x, layout.colW))
+    }
+
+    func focus(_ row: Int, _ col: Int) {
+        guard row < model.rows.count, col < model.cols else { return }
+        cell = (row, col)
+        selection = nil
+        TableEditor.active = self
+        field.font = styler.theme.font(bold: row == 0)
+        field.textColor = styler.theme.text
+        field.textAlignment = model.align[col] == "lr" ? .center : model.align[col] == "r" ? .right : .left
+        field.text = model.rows[row][col]
+        relayout()
+        field.becomeFirstResponder()
+        scroll.scrollRectToVisible(field.frame.insetBy(dx: -8, dy: 0), animated: true)
+        onLayout?(self)
+    }
+
+    /// The note changed from outside (undo, other device). Takes the new table when it is a different table.
+    func load(_ new: TableModel) {
+        guard new.trimmed != model.trimmed else { return }
+        model = new
+        if let c = cell {
+            if c.row < model.rows.count, c.col < model.cols { field.text = model.rows[c.row][c.col] } else { cell = nil; endCell() }
+        }
+        relayout()
+    }
+
+    /// True while a cell gives up the keyboard. Then the note text must not take it.
+    static var closing = false
+
+    private func endCell() {
+        TableEditor.closing = true
+        field.resignFirstResponder()
+        TableEditor.closing = false
+    }
+
+    private func run(_ c: Command) {
+        guard case var (row, col)? = cell, model.apply(c, row: &row, col: &col) else { return }
+        onChange?(self) // first the note text, then the focus: the layout pass compares this table with the note
+        focus(row, col)
+    }
+
+    private func press(_ key: Key) {
+        switch key {
+        case .dismiss: endCell()
+        case .cmd(let c):
+            let format: [Command] = [.bold, .italic, .code, .strike, .link]
+            guard format.contains(c) else { return run(c) }
+            guard let edit = EditorCommands.edit(c, in: field.text as NSString, selection: field.selectedRange) else { return }
+            field.text = (field.text as NSString).replacingCharacters(in: edit.range, with: edit.text)
+            field.selectedRange = edit.selection
+            textViewDidChange(field)
+        default: break
+        }
+    }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard text == "\n" else { return true }
+        run(.cellRight) // Return = next cell. After the last cell it adds a row.
+        return false
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        guard let cell else { return }
+        model.rows[cell.row][cell.col] = textView.text.replacingOccurrences(of: "\n", with: " ")
+        relayout()
+        onChange?(self)
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+        cell = nil
+        if TableEditor.active === self { TableEditor.active = nil }
+        relayout()
+        onLayout?(self)
+    }
+}
+
+/// The small bar you tap or drag to select or move a row or a column.
+private final class Handle: UIView {
+    private let icon = UIImageView(image: UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)))
+
+    init() {
+        super.init(frame: .zero)
+        icon.contentMode = .center
+        addSubview(icon)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ frame: CGRect, selected: Bool, vertical: Bool) {
+        self.frame = frame
+        backgroundColor = selected ? .tintColor : .tertiarySystemFill
+        layer.cornerRadius = selected ? 4 : min(frame.width, frame.height) / 2
+        icon.tintColor = selected ? .white : .secondaryLabel
+        icon.transform = .identity
+        icon.bounds.size = CGSize(width: 20, height: 12)
+        icon.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        icon.transform = vertical ? CGAffineTransform(rotationAngle: .pi / 2) : .identity
+        accessibilityHint = selected ? "Selected. Double tap for the menu. Drag to move." : "Double tap to select."
+    }
+
+    // Easier to hit than its small picture.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -6, dy: -6).contains(point) }
+}
+
+/// A dot on the border of the selection. Drag it to select more rows or columns.
+private final class Dot: UIView {
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 30, height: 30))
+        let dot = UIView(frame: CGRect(x: 10, y: 10, width: 10, height: 10))
+        dot.backgroundColor = .tintColor
+        dot.layer.cornerRadius = 5
+        dot.isUserInteractionEnabled = false
+        addSubview(dot)
+        isAccessibilityElement = true
+        accessibilityLabel = "Change selection"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}

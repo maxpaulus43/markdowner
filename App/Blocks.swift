@@ -10,6 +10,11 @@ final class BlockHost {
     var onTap: ((UIView) -> Void)?
     /// Long press on a picture or diagram. Gets a file to show in Apple's viewer.
     var onPreview: ((URL) -> Void)?
+    /// Table editor events: the table text changed / its height or active cell changed / delete the table.
+    var onTableChange: ((TableEditor) -> Void)?
+    var onTableLayout: ((TableEditor) -> Void)?
+    var onTableDelete: ((TableEditor) -> Void)?
+    var richTables: Bool { styler.theme.richTables }
 
     private let styler: MarkdownStyler
     private var tables: [String: TableView.Layout] = [:]
@@ -24,7 +29,11 @@ final class BlockHost {
 
     func height(for block: Block, width: CGFloat) -> CGFloat {
         switch block.kind {
-        case .table(let data): return tableLayout(block.key, data).size.height + 12
+        case .table(let data):
+            guard richTables else { return tableLayout(block.key, data).size.height + 12 }
+            // The table that is edited now knows its own height (the active cell shows raw markdown).
+            if let e = TableEditor.active, e.model.trimmed == data.trimmed { return e.height }
+            return tableLayout(block.key, data).size.height + TableEditor.top + 12
         case .image:
             guard let s = sizes[block.key], s.width > 0 else { return failed.contains(block.key) ? 44 : 120 }
             return s.height * min(1, width / s.width) + 12
@@ -47,6 +56,13 @@ final class BlockHost {
 
     func view(for block: Block, width: CGFloat, traits: UITraitCollection) -> UIView {
         let h = height(for: block, width: width)
+        if richTables, case .table(let data) = block.kind {
+            let editor = TableEditor(model: data, styler: styler, frame: CGRect(x: 0, y: 0, width: width, height: h))
+            editor.onChange = { [weak self] in self?.onTableChange?($0) }
+            editor.onLayout = { [weak self] in self?.onTableLayout?($0) }
+            editor.onDelete = { [weak self] in self?.onTableDelete?($0) }
+            return editor
+        }
         let container = TapView(frame: CGRect(x: 0, y: 0, width: width, height: h))
         container.action = { [weak self, weak container] in if let container { self?.onTap?(container) } }
         let content = CGRect(x: 0, y: 6, width: width, height: h - 12)
@@ -56,7 +72,7 @@ final class BlockHost {
         case .table(let data):
             let table = TableView(layout: tableLayout(block.key, data))
             container.addSubview(scroller(table, frame: content))
-            container.accessibilityLabel = "Table. " + data.header.joined(separator: ", ")
+            container.accessibilityLabel = "Table. " + data.rows[0].joined(separator: ", ")
 
         case .image(let source, let alt):
             if let image = images.object(forKey: block.key as NSString), let s = sizes[block.key] {
@@ -119,8 +135,9 @@ final class BlockHost {
         return container
     }
 
-    private func tableLayout(_ key: String, _ data: TableData) -> TableView.Layout {
+    private func tableLayout(_ key: String, _ data: TableModel) -> TableView.Layout {
         if let l = tables[key] { return l }
+        if tables.count > 200 { tables = [:] } // each key press in a table makes a new entry
         let l = TableView.Layout(data, styler: styler)
         tables[key] = l
         return l
@@ -214,18 +231,21 @@ final class TableView: UIView {
         var size = CGSize.zero
         static let pad = CGSize(width: 10, height: 7)
 
-        init(_ data: TableData, styler: MarkdownStyler) {
-            let rows = [data.header] + data.rows
-            let cols = rows.map(\.count).max() ?? 0
-            colW = Array(repeating: 0, count: cols)
+        /// `raw`: the cell that is edited now. It is measured as plain text, with its markdown marks.
+        init(_ data: TableModel, styler: MarkdownStyler, raw: (row: Int, col: Int)? = nil) {
+            let rows = data.rows
+            let cols = data.cols
+            colW = Array(repeating: 56, count: cols) // an empty column must stay big enough to tap
             let box = CGSize(width: 260, height: CGFloat.greatestFiniteMagnitude)
             for (r, row) in rows.enumerated() {
                 var out: [NSAttributedString] = []
                 for c in 0..<cols {
-                    let s = NSMutableAttributedString(attributedString: styler.render(c < row.count ? row[c] : ""))
+                    let text = c < row.count ? row[c] : ""
+                    let isRaw = raw.map { $0.row == r && $0.col == c } ?? false
+                    let s = NSMutableAttributedString(attributedString: isRaw ? NSAttributedString(string: text + " ", attributes: styler.theme.base) : styler.render(text))
                     let all = NSRange(location: 0, length: s.length)
                     let ps = NSMutableParagraphStyle()
-                    ps.alignment = c < data.alignments.count ? data.alignments[c] : .left
+                    ps.alignment = data.align[c] == "lr" ? .center : data.align[c] == "r" ? .right : .left
                     s.addAttribute(.paragraphStyle, value: ps, range: all)
                     if r == 0 { s.addAttribute(.font, value: styler.theme.font(bold: true), range: all) }
                     colW[c] = max(colW[c], ceil(s.boundingRect(with: box, options: .usesLineFragmentOrigin, context: nil).width) + Layout.pad.width * 2)
@@ -237,13 +257,13 @@ final class TableView: UIView {
                 let h = row.enumerated().map { c, s in
                     ceil(s.boundingRect(with: CGSize(width: colW[c] - Layout.pad.width * 2, height: box.height), options: .usesLineFragmentOrigin, context: nil).height)
                 }.max() ?? 0
-                rowH.append(h + Layout.pad.height * 2)
+                rowH.append(max(h, ceil(styler.theme.font().lineHeight)) + Layout.pad.height * 2)
             }
             size = CGSize(width: colW.reduce(0, +) + 1, height: rowH.reduce(0, +) + 1)
         }
     }
 
-    private let table: Layout
+    var table: Layout { didSet { frame.size = table.size; setNeedsDisplay() } }
 
     init(layout: Layout) {
         table = layout

@@ -169,6 +169,14 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         host.baseURL = file.url.deletingLastPathComponent()
         host.onTap = { [weak self] view in self?.tapped(overlay: view) }
         host.onResize = { [weak self] key in self?.blockResized(key) }
+        host.onTableChange = { [weak self] in self?.tableChanged($0) }
+        host.onTableLayout = { [weak self] in self?.tableLayoutChanged($0) }
+        host.onTableDelete = { [weak self] editor in
+            guard let self, let block = self.block(of: editor) else { return }
+            // Whole lines: the indent before the table and the line end after it go too.
+            let lines = (self.textView.textStorage.string as NSString).lineRange(for: block.range)
+            self.perform(Edit(range: lines, text: "", selection: NSRange(location: lines.location, length: 0)))
+        }
         host.onPreview = { [weak self] url in
             guard let self else { return }
             self.previewURL = url
@@ -221,7 +229,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             doc = styler.style(textView.text)
         }
         shownSpans = Set(doc.spans.indices.filter { isRevealed(doc.spans[$0].reveal) })
-        shownBlocks = Set(doc.blocks.indices.filter { isRevealed(doc.blocks[$0].range) })
+        shownBlocks = Set(doc.blocks.indices.filter { isRevealed(doc.blocks[$0]) })
         apply([region])
         placeOverlays()
     }
@@ -250,7 +258,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         for r in ranges {
             let clipped = NSIntersectionRange(r, all)
             guard clipped.length > 0 else { continue }
-            doc.apply(to: storage, in: clipped, theme: styler.theme, revealed: isRevealed, blockHeight: { self.host.height(for: $0, width: width) })
+            doc.apply(to: storage, in: clipped, theme: styler.theme, revealed: isRevealed, blockRevealed: isRevealed, blockHeight: { self.host.height(for: $0, width: width) })
         }
         storage.endEditing()
     }
@@ -263,11 +271,17 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         return sel.location <= NSMaxRange(r) && NSMaxRange(sel) >= r.location
     }
 
+    /// A table with the table editor never becomes raw text.
+    private func isRevealed(_ block: Block) -> Bool {
+        if host.richTables, case .table = block.kind { return false }
+        return isRevealed(block.range)
+    }
+
     /// Shows or hides markers for the spans and blocks the cursor entered or left.
     private func updateReveal() {
         guard doc.textLength == textView.textStorage.length else { return } // edit in progress, restyle follows
         let spans = Set(doc.spans.indices.filter { isRevealed(doc.spans[$0].reveal) })
-        let blocks = Set(doc.blocks.indices.filter { isRevealed(doc.blocks[$0].range) })
+        let blocks = Set(doc.blocks.indices.filter { isRevealed(doc.blocks[$0]) })
         let changedSpans = spans.symmetricDifference(shownSpans), changedBlocks = blocks.symmetricDifference(shownBlocks)
         shownSpans = spans
         shownBlocks = blocks
@@ -295,17 +309,24 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         var wanted = Set<String>(), seen: [String: Int] = [:]
         let inset = textView.textContainerInset, pad = textView.textContainer.lineFragmentPadding
         for (i, block) in doc.blocks.enumerated() {
-            let n = seen[block.key, default: 0]
-            seen[block.key] = n + 1
+            // A table in the table editor keeps its view while its text changes: the id is its position, not its text.
+            var key = block.key, table: TableModel?
+            if host.richTables, case .table(let data) = block.kind { key = "table"; table = data }
+            let n = seen[key, default: 0]
+            seen[key] = n + 1
             guard !shownBlocks.contains(i), NSLocationInRange(block.range.location, visible),
                   let loc = tcm.location(start, offsetBy: block.range.location) else { continue }
             tlm.ensureLayout(for: NSTextRange(location: loc))
             guard let fragment = tlm.textLayoutFragment(for: loc) else { continue }
-            let id = "\(block.key)#\(n)"
+            let id = "\(key)#\(n)"
             wanted.insert(id)
             overlayBlock[id] = i
             let v = overlays[id] ?? host.view(for: block, width: blockWidth, traits: traitCollection)
             if v.superview == nil { textView.addSubview(v); overlays[id] = v }
+            if let table, let editor = v as? TableEditor {
+                editor.load(table)
+                editor.frame.size.height = host.height(for: block, width: blockWidth)
+            }
             v.frame.origin = CGPoint(x: inset.left + pad, y: fragment.layoutFragmentFrame.minY + inset.top)
         }
         for (id, v) in overlays where !wanted.contains(id) {
@@ -318,6 +339,41 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         guard let id = overlays.first(where: { $0.value === overlay })?.key, let i = overlayBlock[id], i < doc.blocks.count else { return }
         textView.becomeFirstResponder()
         textView.selectedRange = NSRange(location: doc.blocks[i].range.location, length: 0)
+    }
+
+    // MARK: - Table editor
+
+    private func block(of editor: TableEditor) -> Block? {
+        guard let id = overlays.first(where: { $0.value === editor })?.key, let i = overlayBlock[id], i < doc.blocks.count,
+              doc.textLength == textView.textStorage.length else { return nil }
+        return doc.blocks[i]
+    }
+
+    /// Writes the table back to the note. Each line keeps the indent or quote mark of the first line.
+    private func tableChanged(_ editor: TableEditor) {
+        guard let block = block(of: editor) else { return }
+        let ns = textView.textStorage.string as NSString
+        let lineStart = ns.lineRange(for: NSRange(location: block.range.location, length: 0)).location
+        let prefix = ns.substring(with: NSRange(location: lineStart, length: block.range.location - lineStart))
+        let text = editor.model.markdown().text.replacingOccurrences(of: "\n", with: "\n" + prefix)
+        guard text != ns.substring(with: block.range) else { return }
+        perform(Edit(range: block.range, text: text, selection: NSRange(location: block.range.location, length: 0)))
+    }
+
+    /// The table got a new height or a new active cell. Gives it the room and scrolls the cell into view.
+    private func tableLayoutChanged(_ editor: TableEditor) {
+        guard let block = block(of: editor) else { return }
+        apply([block.range])
+        placeOverlays()
+        if let r = editor.activeRect {
+            let y = editor.convert(r, to: textView).insetBy(dx: 0, dy: -40)
+            textView.scrollRectToVisible(CGRect(x: 0, y: y.minY, width: 1, height: y.height), animated: true)
+        }
+    }
+
+    /// The table editor for the table at this place in the text.
+    private func tableEditor(at location: Int) -> TableEditor? {
+        overlays.first { id, v in v is TableEditor && overlayBlock[id].map { $0 < doc.blocks.count && NSLocationInRange(location, doc.blocks[$0].range) } == true }?.value as? TableEditor
     }
 
     private func blockResized(_ key: String) {
@@ -368,6 +424,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
+        if TableEditor.closing { return false } // UIKit gives the keyboard to this view when a table cell lets go of it
         // In reading state, a tap on a link opens the link. It does not start editing.
         if let dest = link(at: self.textView.lastTouch) { open(dest); return false }
         return todo(at: self.textView.lastTouch) == nil // a tap on a todo box only ticks the box
@@ -375,6 +432,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     func textViewDidBeginEditing(_ textView: UITextView) {
         navigationItem.rightBarButtonItems = [doneButton, tocButton]
+        overlays.values.forEach { ($0 as? TableEditor)?.clearSelection() }
         updateReveal()
     }
 
@@ -386,9 +444,45 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     /// Enter continues a list, a quote or a table.
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        if host.richTables, !protectTable(range, text) { return false }
         guard text == "\n", styler.theme.livePreview, let edit = EditorCommands.newline(in: textView.textStorage.string as NSString, at: range) else { return true }
         perform(edit)
         return false
+    }
+
+    /// The source of a table in the table editor is hidden. An edit of the note text must not break it.
+    /// False = the edit is refused (the table is selected, or the text goes to a new line).
+    private func protectTable(_ range: NSRange, _ text: String) -> Bool {
+        let ns = textView.textStorage.string as NSString
+        guard doc.textLength == ns.length else { return true }
+        for b in doc.blocks {
+            guard case .table = b.kind else { continue }
+            let r = b.range, end = NSMaxRange(r)
+            if range.location > end { continue }
+            if NSMaxRange(range) < r.location - 1 { break }
+            let covers = range.location <= r.location && NSMaxRange(range) >= end
+            let inside = NSIntersectionRange(range, r).length > 0 || (range.location > r.location && range.location < end)
+            // Delete of the line end after the table, with text on the next line: that text would join the last row.
+            let joins = text.isEmpty && range.location == end && range.length > 0 && NSMaxRange(range) < ns.length
+                && !["\n", "\r"].contains(ns.substring(with: NSRange(location: NSMaxRange(range), length: 1)))
+            if (inside && !covers) || joins {
+                textView.selectedRange = r // as in Apple Notes: the first delete selects the table, the second one removes it
+                return false
+            }
+            // Typing at the start of the table goes to a new paragraph above it.
+            if range.length == 0, range.location == r.location, !text.isEmpty {
+                let start = ns.lineRange(for: NSRange(location: r.location, length: 0)).location
+                let new = text == "\n" ? text : text + "\n\n"
+                perform(Edit(range: NSRange(location: start, length: 0), text: new, selection: NSRange(location: start + (text as NSString).length, length: 0)))
+                return false
+            }
+            // Typing at the end of the table goes to a new paragraph below it.
+            if range.length == 0, range.location == end, !text.isEmpty, text != "\n" {
+                perform(Edit(range: range, text: "\n\n" + text, selection: NSRange(location: end + 2 + (text as NSString).length, length: 0)))
+                return false
+            }
+        }
+        return true
     }
 
     // MARK: - Keyboard bar and commands
@@ -400,14 +494,25 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private func perform(_ edit: Edit?) {
         guard let edit, let a = textView.position(from: textView.beginningOfDocument, offset: edit.range.location),
               let b = textView.position(from: a, offset: edit.range.length), let r = textView.textRange(from: a, to: b) else { return }
+        let before = textView.textStorage.length
         textView.replace(r, withText: edit.text)
+        // iOS sometimes changes "---" to a long dash inside `replace`, also with smart dashes off. Then write the exact text again.
+        // ponytail: this drops the undo history in that case. Do the edit on the text storage with our own undo if that hurts.
+        let got = NSRange(location: edit.range.location, length: textView.textStorage.length - before + edit.range.length)
+        if got.length < 0 || (textView.textStorage.string as NSString).substring(with: got) != edit.text {
+            textView.textStorage.replaceCharacters(in: NSRange(location: got.location, length: max(got.length, 0)), with: edit.text)
+            textView.undoManager?.removeAllActions()
+        }
         textView.selectedRange = edit.selection
         textViewDidChange(textView)
     }
 
     private func press(_ key: Key) {
         switch key {
-        case .cmd(let c): perform(EditorCommands.edit(c, in: textView.textStorage.string as NSString, selection: textView.selectedRange))
+        case .cmd(let c):
+            perform(EditorCommands.edit(c, in: textView.textStorage.string as NSString, selection: textView.selectedRange))
+            // A new table: go straight into its first cell.
+            if c == .table, host.richTables, let editor = tableEditor(at: textView.selectedRange.location) { editor.focus(1, 0) }
         case .undo: textView.undoManager?.undo()
         case .redo: textView.undoManager?.redo()
         case .space: textView.insertText(" ")

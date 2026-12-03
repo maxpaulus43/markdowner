@@ -12,7 +12,8 @@ A personal iOS markdown editor. One user (the owner). Design model: typora.io (o
 | Storage priority | 1. Network drive (SMB through Files). 2. iCloud Drive. Google Drive: skipped for now. |
 | Editor | Native `UITextView` with TextKit 2. No web view for text. |
 | Live preview | Markdown marks hide when the cursor leaves the element. They show again when the cursor returns. |
-| Tables, images, Mermaid, code blocks | Render as embedded block views. Wide blocks scroll sideways. A block becomes raw text when the cursor enters it. |
+| Images, Mermaid, code blocks | Render as embedded block views. Wide blocks scroll sideways. A block becomes raw text when the cursor enters it. |
+| Tables | Table editor (model: Apple Notes), agreed 2026-12-03. The table never becomes raw text. Tap a cell to type. Return goes to the next cell and adds a row after the last cell. A tap on the handle above a column or left of a row selects it. The dots on the border make the selection larger (many rows or many columns). A drag on the handle moves the selection. A second tap on the handle opens the menu (add, align, delete). The first row is always the header. Settings toggle "Table Editor", default on. Off = raw text when the cursor enters, as the other blocks. |
 | Mermaid | Bundled `mermaid.js` in an offscreen `WKWebView`, rendered to an image. Must work offline. |
 | Save | Autosave. No save button. |
 | Lists | `-`, `*`, `+` always show as a bullet. `- [ ]` always shows as a box; a tap ticks it. Enter continues a list; Enter on an empty item ends it. |
@@ -37,7 +38,7 @@ P1 done (2026-12-03): theme picker, live preview toggle, keyboard bar and comman
 
 P1 open (keep the door open)
 - Color themes (today: light / dark / font / size only).
-- Edit tables as a rendered grid (today the commands work on the raw table text).
+- Table editor: scroll the table while a drag is near the edge (today: no scroll during a drag). Rendered markdown in the cell that has the cursor (today: raw markdown in that one cell).
 - Merge for conflicts. The "keep both" copy is the input for this.
 - Plugins. Today a new block type is one `BlockKind` case plus its code in `BlockHost` (`App/Blocks.swift`). Make that a registry when the first plugin comes.
 
@@ -70,19 +71,26 @@ P1 open (keep the door open)
 | `App/Settings.swift` | Settings values (UserDefaults) and the settings sheet (SwiftUI). |
 | `App/MarkdownStyler.swift` | Markdown source to attribute ranges, hideable markers, blocks, headings. Has the fast path for typing (`update`). |
 | `App/Blocks.swift` | Table, image, code and Mermaid views. Image downsampling. Mermaid and SVG renderer (hidden web view). Long press opens Quick Look. |
+| `App/TableEditor.swift` | The table editor view: grid, one text field over the active cell, row and column handles with menus. Changes only its `TableModel`. `EditorViewController.tableChanged` writes the model back as markdown. |
 | `App/NoteFile.swift` | Read, write, conflict detection. No UI. |
 
 How live preview works: the text view always holds the raw markdown. Markers get a 0.1 pt clear font when the cursor is not in their element. Tables, images and diagrams hide their source the same way; the first source line gets the height of the overlay view that sits on top.
 
 ## Status (2026-12-03)
 
-Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, SVG images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, code colors and code side scroll, bullets, todo boxes with tap, separator, Enter continues lists, keyboard bar, command panel (text and table), settings sheet with theme picker, long press on an image opens Apple's viewer, swipe from the left edge goes back, 19 unit tests.
+Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, SVG images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, code colors and code side scroll, bullets, todo boxes with tap, separator, Enter continues lists, keyboard bar, command panel (text and table), settings sheet with theme picker, long press on an image opens Apple's viewer, swipe from the left edge goes back, 22 unit tests, table editor (cells, Return, menus, table in a list item, new table from the panel, toggle off, dark mode, select and move many rows or columns, delete many; proof 22 to 29). Apple Notes is not in the iOS simulator, so the Notes behavior comes from memory, not from a test there.
 
 Not checked yet, needs the real phone: network drive (SMB), iCloud Drive, notes folder bookmark, Quick Look for a picture on a network drive, scroll smoothness and battery on a device.
 
-Known gaps: the back swipe does not follow the finger (it starts when the finger lifts), code colors are simple (keywords, strings, numbers, comments), remote SVG and dark mode colors inside SVG are not checked, relative links to other notes do not open, the numbers of a numbered list do not renumber, table commands work on raw text only, a full restyle of a 1 MB note takes about 1 second on open.
+Known gaps: the back swipe does not follow the finger (it starts when the finger lifts), code colors are simple (keywords, strings, numbers, comments), remote SVG and dark mode colors inside SVG are not checked, relative links to other notes do not open, the numbers of a numbered list do not renumber, a full restyle of a 1 MB note takes about 1 second on open.
 
 Lesson: the text view's layout runs after an edit, not during it. After each text or style change call `placeOverlays()` (it does `layoutIfNeeded` first). If not, block views sit at the old position.
+
+Lessons from the table editor:
+- When a text view inside the note's text view lets go of the keyboard, UIKit gives the keyboard to the note's text view. `TableEditor.closing` stops that.
+- Write the table to the note (`onChange`) before the layout pass (`onLayout`). The layout pass loads the note's table into the view. The wrong order throws the change away.
+- `protectTable` in `EditorViewController` refuses note edits that would break the hidden table source.
+- `textView.replace(_:withText:)` goes through the keyboard code. iOS sometimes changed `---` to a long dash there, also with smart dashes off. `perform` checks the result and writes the exact text again.
 
 ## Open risks (check early, report with proof)
 

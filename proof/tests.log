@@ -1,25 +1,50 @@
-Test Case '-[MarkdownerTests.EditorCommandTests testButtons]' passed (0.005 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testButtons]' started.
+Test Case '-[MarkdownerTests.EditorCommandTests testButtons]' passed (0.006 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testEnterAfterDashesMakesASeparator]' started.
 Test Case '-[MarkdownerTests.EditorCommandTests testEnterAfterDashesMakesASeparator]' passed (0.001 seconds).
-Test Case '-[MarkdownerTests.EditorCommandTests testEnterContinuesLists]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testEnterContinuesLists]' started.
+Test Case '-[MarkdownerTests.EditorCommandTests testEnterContinuesLists]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testTableCommands]' started.
 Test Case '-[MarkdownerTests.EditorCommandTests testTableCommands]' passed (0.001 seconds).
-Executed 4 tests, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
-Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' passed (0.006 seconds).
-Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' passed (0.005 seconds).
-Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' passed (0.003 seconds).
-Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' passed (0.004 seconds).
-Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' passed (0.005 seconds).
-Executed 5 tests, with 0 failures (0 unexpected) in 0.023 (0.024) seconds
-Test Case '-[MarkdownerTests.StylerTests testBlockInsideListReservesHeight]' passed (0.008 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testTableModelRoundTrip]' started.
+Test Case '-[MarkdownerTests.EditorCommandTests testTableModelRoundTrip]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testTableMoveAndDelete]' started.
+Test Case '-[MarkdownerTests.EditorCommandTests testTableMoveAndDelete]' passed (0.001 seconds).
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.010 (0.012) seconds
+Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' passed (0.008 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' passed (0.007 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' passed (0.005 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' passed (0.005 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' passed (0.008 seconds).
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.032 (0.034) seconds
+Test Case '-[MarkdownerTests.StylerTests testBlockInsideListReservesHeight]' started.
+Test Case '-[MarkdownerTests.StylerTests testBlockInsideListReservesHeight]' passed (0.007 seconds).
+Test Case '-[MarkdownerTests.StylerTests testBlockMarkers]' started.
 Test Case '-[MarkdownerTests.StylerTests testBlockMarkers]' passed (0.002 seconds).
+Test Case '-[MarkdownerTests.StylerTests testBulletsAndTodoBoxes]' started.
 Test Case '-[MarkdownerTests.StylerTests testBulletsAndTodoBoxes]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testCodeBlockIsABlockWithColors]' started.
 Test Case '-[MarkdownerTests.StylerTests testCodeBlockIsABlockWithColors]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testHeadingsForContents]' started.
 Test Case '-[MarkdownerTests.StylerTests testHeadingsForContents]' passed (0.000 seconds).
-Test Case '-[MarkdownerTests.StylerTests testIncrementalUpdateMatchesFullStyle]' passed (0.005 seconds).
+Test Case '-[MarkdownerTests.StylerTests testIncrementalUpdateMatchesFullStyle]' started.
+Test Case '-[MarkdownerTests.StylerTests testIncrementalUpdateMatchesFullStyle]' passed (0.006 seconds).
+Test Case '-[MarkdownerTests.StylerTests testInlineMarkers]' started.
 Test Case '-[MarkdownerTests.StylerTests testInlineMarkers]' passed (0.001 seconds).
-Test Case '-[MarkdownerTests.StylerTests testOffsetsWithNonASCIIAndSecondLine]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testOffsetsWithNonASCIIAndSecondLine]' started.
+Test Case '-[MarkdownerTests.StylerTests testOffsetsWithNonASCIIAndSecondLine]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.StylerTests testOverlayBlocks]' started.
 Test Case '-[MarkdownerTests.StylerTests testOverlayBlocks]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testRenderRemovesMarkers]' started.
 Test Case '-[MarkdownerTests.StylerTests testRenderRemovesMarkers]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.StylerTests testRevealRangeCoversWholeElement]' started.
 Test Case '-[MarkdownerTests.StylerTests testRevealRangeCoversWholeElement]' passed (0.001 seconds).
-Executed 11 tests, with 0 failures (0 unexpected) in 0.020 (0.022) seconds
-Executed 20 tests, with 0 failures (0 unexpected) in 0.049 (0.055) seconds
-Executed 20 tests, with 0 failures (0 unexpected) in 0.049 (0.056) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.021 (0.023) seconds
+	 Executed 22 tests, with 0 failures (0 unexpected) in 0.063 (0.070) seconds
+	 Executed 22 tests, with 0 failures (0 unexpected) in 0.063 (0.071) seconds
+** TEST SUCCEEDED **

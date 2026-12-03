@@ -65,9 +65,8 @@ final class StylerTests: XCTestCase {
         let d = style("| a | b |\n|---|--:|\n| **1** | 2 |\n\n![alt](pic.png)\n\n```mermaid\ngraph LR\nA-->B\n```\n")
         XCTAssertEqual(d.blocks.count, 3)
         guard case .table(let t) = d.blocks[0].kind else { return XCTFail("no table") }
-        XCTAssertEqual(t.header, ["a", "b"])
-        XCTAssertEqual(t.rows, [["**1**", "2"]])
-        XCTAssertEqual(t.alignments[1], .right)
+        XCTAssertEqual(t.rows, [["a", "b"], ["**1**", "2"]])
+        XCTAssertEqual(t.align, ["", "r"])
         guard case .image(let src, let alt) = d.blocks[1].kind else { return XCTFail("no image") }
         XCTAssertEqual([src, alt], ["pic.png", "alt"])
         guard case .mermaid(let code) = d.blocks[2].kind else { return XCTFail("no mermaid") }
@@ -207,5 +206,30 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(cmd(.cellRight, t), "| a   | b   |\n| --- | :-: |\n| 1   | 2||| |".replacingOccurrences(of: "2||| ", with: "2|||   "))
         XCTAssertEqual(enter(t), "| a   | b   |\n| --- | :-: |\n| 1   | 2   |\n| |||    |     |")
         XCTAssertNil(cmd(.rowBelow, "no | table|||"))
+    }
+
+    /// The table editor reads a table and writes it back. Nothing the user typed may change.
+    func testTableMoveAndDelete() {
+        var t = TableModel(rows: [["a", "b", "c", "d"], ["1", "2", "3", "4"]], align: ["l", "", "r", ""])
+        XCTAssertEqual(t.move(0...1, to: 4, rows: false), 2...3)
+        XCTAssertEqual(t.rows, [["c", "d", "a", "b"], ["3", "4", "1", "2"]])
+        XCTAssertEqual(t.align, ["r", "", "l", ""])
+        XCTAssertEqual(t.move(2...3, to: 3, rows: false), 2...3) // a drop on itself changes nothing
+        XCTAssertEqual(t.move(1...1, to: 0, rows: true), 0...0)
+        XCTAssertEqual(t.rows[0], ["3", "4", "1", "2"])
+        t.delete(1...2, rows: false)
+        XCTAssertEqual(t.rows, [["3", "2"], ["c", "b"]])
+        XCTAssertEqual(t.align, ["r", ""])
+    }
+
+    func testTableModelRoundTrip() {
+        let src = "| a \\| b | *c* |\n| :-- | --: |\n| `x` | <b>y</b> |"
+        let t = TableModel(markdown: src)!
+        XCTAssertEqual(t.rows, [["a | b", "*c*"], ["`x`", "<b>y</b>"]])
+        XCTAssertEqual(t.markdown().text, "| a \\| b | *c*      |\n| :----- | -------: |\n| `x`    | <b>y</b> |")
+        XCTAssertEqual(TableModel(markdown: t.markdown().text), t)
+        // Inside a list or a quote the lines have a prefix.
+        XCTAssertEqual(TableModel(markdown: "| a |\n  |---|\n  | 1 |")?.rows, [["a"], ["1"]])
+        XCTAssertEqual(TableModel(markdown: "| a |\n> |---|\n> | 1 |")?.rows, [["a"], ["1"]])
     }
 }

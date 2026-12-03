@@ -71,11 +71,12 @@ enum Key {
 
 /// The bar above the keyboard.
 final class KeyboardBar: UIInputView {
-    init(press: @escaping (Key) -> Void) {
+    static let textKeys: [Key] = [.panel, .undo, .redo] + [.todo, .bullet, .numbered, .heading, .bold, .italic, .code, .link, .outdent, .indent].map(Key.cmd)
+
+    init(keys: [Key] = KeyboardBar.textKeys, press: @escaping (Key) -> Void) {
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 46), inputViewStyle: .keyboard)
         autoresizingMask = .flexibleWidth
-        let quick: [Key] = [.panel, .undo, .redo] + [.todo, .bullet, .numbered, .heading, .bold, .italic, .code, .link, .outdent, .indent].map(Key.cmd)
-        let stack = UIStackView(arrangedSubviews: quick.map { k in
+        let stack = UIStackView(arrangedSubviews: keys.map { k in
             let b = k.button(filled: false, press: press)
             b.widthAnchor.constraint(equalToConstant: 42).isActive = true
             return b
