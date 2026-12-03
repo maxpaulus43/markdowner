@@ -411,11 +411,26 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         #endif
         restyle(edit: dirty)
         self.dirty = nil
+        hideHeader(true) // typing: more room for the text
         #if DEBUG
         NSLog("MDPERF restyle after edit: %.1f ms for %d chars", (CACurrentMediaTime() - t) * 1000, doc.textLength)
         #endif
         saveTimer?.invalidate()
         saveTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in self?.save() }
+    }
+
+    private func hideHeader(_ hidden: Bool) {
+        guard let nav = navigationController, nav.isNavigationBarHidden != hidden else { return }
+        nav.setNavigationBarHidden(hidden, animated: true)
+    }
+
+    /// A finger scroll down hides the header. A finger scroll up shows it. So does the top of the note.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === textView else { return }
+        if scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top { return hideHeader(false) }
+        guard scrollView.isTracking else { return }
+        let v = scrollView.panGestureRecognizer.velocity(in: scrollView).y
+        if abs(v) > 150 { hideHeader(v < 0) }
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {

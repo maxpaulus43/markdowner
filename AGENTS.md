@@ -19,7 +19,7 @@ A personal iOS markdown editor. One user (the owner). Design model: typora.io (o
 | Lists | `-`, `*`, `+` always show as a bullet. `- [ ]` always shows as a box; a tap ticks it. Enter continues a list; Enter on an empty item ends it. |
 | Keyboard | Bar above the keyboard plus a command panel that takes the place of the keyboard (model: Bear). In a table the panel shows table commands. The commands change the raw table text. |
 | Settings | One sheet (gear button in the browser and in the editor): theme (same as phone / light / dark), font, text size, live preview on/off, notes folder. |
-| Navigation | A note slides in from the right. Back button and swipe from the left edge both save and close. |
+| Navigation | A note slides in from the right. Back button and swipe from the left edge both save and close. The header (back, contents, settings) hides when the user scrolls down or types. It shows again when the user scrolls up or is at the top of the note (agreed 2026-12-03). |
 | Conflict | On open and on resume, compare the file on disk with the version loaded. If it changed and there are local edits, show one alert: keep this version / keep the other version / keep both (writes the other as a copy next to the file). |
 
 Conflict note: the owner's answer was "ask the user". The three-button alert is the agent's reading of that answer.
@@ -78,7 +78,7 @@ How live preview works: the text view always holds the raw markdown. Markers get
 
 ## Status (2026-12-03)
 
-Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, SVG images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, code colors and code side scroll, bullets, todo boxes with tap, separator, Enter continues lists, keyboard bar, command panel (text and table), settings sheet with theme picker, long press on an image opens Apple's viewer, swipe from the left edge goes back, 22 unit tests, table editor (cells, Return, menus, table in a list item, new table from the panel, toggle off, dark mode, select and move many rows or columns, delete many; proof 22 to 29). Apple Notes is not in the iOS simulator, so the Notes behavior comes from memory, not from a test there.
+Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, SVG images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, code colors and code side scroll, bullets, todo boxes with tap, separator, Enter continues lists, keyboard bar, command panel (text and table), settings sheet with theme picker, long press on an image opens Apple's viewer, swipe from the left edge goes back, 22 unit tests, table editor (cells, Return, menus, table in a list item, new table from the panel, toggle off, dark mode, select and move many rows or columns, delete many; proof 22 to 29). Header hides on scroll down and on typing (proof 30, 31). Apple Notes is not in the iOS simulator, so the Notes behavior comes from memory, not from a test there.
 
 Not checked yet, needs the real phone: network drive (SMB), iCloud Drive, notes folder bookmark, Quick Look for a picture on a network drive, scroll smoothness and battery on a device.
 
