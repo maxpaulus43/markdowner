@@ -1,0 +1,405 @@
+import UIKit
+import Markdown
+
+// Turns markdown source into: attribute ranges, hideable marker spans, overlay blocks, headings.
+// The source text is never changed. Hiding = tiny clear font.
+
+extension NSAttributedString.Key {
+    static let mdDecoration = NSAttributedString.Key("mdDecoration")
+    static let mdLink = NSAttributedString.Key("mdLink")
+}
+
+enum Decoration: Equatable { case code, quote(UIColor), rule }
+
+struct Theme {
+    var size: CGFloat = UIFont.preferredFont(forTextStyle: .body).pointSize
+    var text = UIColor.label
+    var marker = UIColor.tertiaryLabel
+    var link = UIColor.link
+    var quote = UIColor.secondaryLabel
+    var codeBackground = UIColor.secondarySystemBackground
+    var headingScale: [CGFloat] = [1.7, 1.45, 1.25, 1.1, 1, 1]
+
+    func font(size: CGFloat? = nil, bold: Bool = false, italic: Bool = false, mono: Bool = false) -> UIFont {
+        let s = size ?? self.size
+        var f = mono ? UIFont.monospacedSystemFont(ofSize: s * 0.9, weight: bold ? .bold : .regular)
+                     : UIFont.systemFont(ofSize: s, weight: bold ? .bold : .regular)
+        if italic, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+            f = UIFont(descriptor: d, size: 0)
+        }
+        return f
+    }
+    var base: [NSAttributedString.Key: Any] { [.font: font(), .foregroundColor: text] }
+    static let hidden: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 0.1), .foregroundColor: UIColor.clear]
+}
+
+struct Span { let reveal: NSRange; let markers: [NSRange] }
+
+struct TableData { var header: [String]; var rows: [[String]]; var alignments: [NSTextAlignment] }
+
+enum BlockKind {
+    case table(TableData)
+    case image(source: String, alt: String)
+    case mermaid(String)
+}
+
+struct Block { let range: NSRange; let kind: BlockKind; let key: String }
+
+struct HeadingInfo { let level: Int; let title: String; let location: Int }
+
+struct StyledDoc {
+    var ops: [(range: NSRange, attrs: [NSAttributedString.Key: Any])] = []
+    var spans: [Span] = []
+    var blocks: [Block] = []
+    var headings: [HeadingInfo] = []
+    var textLength = 0
+    var topLevel: [NSRange] = []
+    /// True when the last block can swallow text after it (code fence with no end, HTML block).
+    var openEnded = false
+
+    mutating func shift(by n: Int) {
+        func m(_ r: NSRange) -> NSRange { NSRange(location: r.location + n, length: r.length) }
+        ops = ops.map { (m($0.range), $0.attrs) }
+        spans = spans.map { Span(reveal: m($0.reveal), markers: $0.markers.map(m)) }
+        blocks = blocks.map { Block(range: m($0.range), kind: $0.kind, key: $0.key) }
+        headings = headings.map { HeadingInfo(level: $0.level, title: $0.title, location: $0.location + n) }
+        topLevel = topLevel.map(m)
+    }
+
+    /// Replaces everything inside `old` with `part`. Moves everything after it by `delta`.
+    mutating func replace(_ old: NSRange, with part: StyledDoc, delta: Int) {
+        let reachesEnd = NSMaxRange(old) >= textLength
+        var tail = self
+        tail.ops = ops.filter { $0.range.location >= NSMaxRange(old) }
+        tail.spans = spans.filter { $0.reveal.location >= NSMaxRange(old) }
+        tail.blocks = blocks.filter { $0.range.location >= NSMaxRange(old) }
+        tail.headings = headings.filter { $0.location >= NSMaxRange(old) }
+        tail.topLevel = topLevel.filter { $0.location >= NSMaxRange(old) }
+        tail.shift(by: delta)
+        ops = ops.filter { $0.range.location < old.location } + part.ops + tail.ops
+        spans = spans.filter { $0.reveal.location < old.location } + part.spans + tail.spans
+        blocks = blocks.filter { $0.range.location < old.location } + part.blocks + tail.blocks
+        headings = headings.filter { $0.location < old.location } + part.headings + tail.headings
+        topLevel = topLevel.filter { $0.location < old.location } + part.topLevel + tail.topLevel
+        textLength += delta
+        if reachesEnd { openEnded = part.openEnded }
+    }
+
+    /// Re-applies all attributes inside `range`. `revealed` says if the cursor is in a span or block.
+    func apply(to storage: NSMutableAttributedString, in range: NSRange, theme: Theme,
+               revealed: (NSRange) -> Bool, blockHeight: (Block) -> CGFloat) {
+        storage.setAttributes(theme.base, range: range)
+        for op in ops {
+            let r = NSIntersectionRange(op.range, range)
+            if r.length > 0 { storage.addAttributes(op.attrs, range: r) }
+        }
+        for span in spans where NSIntersectionRange(span.reveal, range).length > 0 && !revealed(span.reveal) {
+            for m in span.markers {
+                let r = NSIntersectionRange(m, range)
+                if r.length > 0 { storage.addAttributes(Theme.hidden, range: r) }
+            }
+        }
+        let ns = storage.string as NSString
+        for block in blocks where NSIntersectionRange(block.range, range).length > 0 && NSMaxRange(block.range) <= ns.length && !revealed(block.range) {
+            // First line reserves the height of the overlay view. The other lines collapse.
+            let first = NSIntersectionRange(ns.lineRange(for: NSRange(location: block.range.location, length: 0)), block.range)
+            let tall = NSMutableParagraphStyle(), flat = NSMutableParagraphStyle()
+            let h = blockHeight(block)
+            tall.minimumLineHeight = h; tall.maximumLineHeight = h
+            flat.maximumLineHeight = 0.01
+            storage.addAttributes(Theme.hidden, range: block.range)
+            storage.removeAttribute(.mdDecoration, range: block.range)
+            storage.addAttribute(.paragraphStyle, value: flat, range: block.range)
+            storage.addAttribute(.paragraphStyle, value: tall, range: first)
+        }
+    }
+}
+
+final class MarkdownStyler {
+    let theme: Theme
+    private var u: [UInt16] = []
+    private var lineStarts: [Int] = [0]
+    private var doc = StyledDoc()
+    private var indentCache: [String: CGFloat] = [:]
+
+    init(theme: Theme = Theme()) { self.theme = theme }
+
+    func style(_ source: String) -> StyledDoc {
+        u = Array(source.utf16)
+        lineStarts = [0]
+        var i = 0
+        while i < u.count {
+            if u[i] == 10 { lineStarts.append(i + 1) }
+            else if u[i] == 13 {
+                if i + 1 < u.count, u[i + 1] == 10 { i += 1 }
+                lineStarts.append(i + 1)
+            }
+            i += 1
+        }
+        doc = StyledDoc()
+        doc.textLength = u.count
+        var last: Markup?
+        for child in Document(parsing: source).children {
+            visit(child, Ctx(size: theme.size))
+            if let r = range(child) { doc.topLevel.append(r); last = child }
+        }
+        if last is HTMLBlock { doc.openEnded = true }
+        if last is CodeBlock, let r = doc.topLevel.last {
+            let lines = lineRanges(in: r)
+            if let first = lines.first, match("^[ \\t]*(```|~~~)", in: first) != nil {
+                doc.openEnded = lines.count < 2 || match("^[ \\t]*(```|~~~)[ \\t]*$", in: lines[lines.count - 1]) == nil
+            }
+        }
+        return doc
+    }
+
+    /// Restyles only the top-level blocks around an edit. `edited` is in the new text.
+    /// Returns the range to re-apply, or nil when the caller must do a full `style`.
+    /// ponytail: link reference definitions that change far-away links are not tracked. A full restyle on open fixes them.
+    func update(_ doc: inout StyledDoc, text: NSString, edited: NSRange, delta: Int) -> NSRange? {
+        let tl = doc.topLevel
+        guard !tl.isEmpty, text.length == doc.textLength + delta else { return nil }
+        let a = edited.location, oldEnd = max(a, NSMaxRange(edited) - delta)
+        let first = tl.firstIndex { NSMaxRange($0) >= a } ?? tl.count - 1
+        let last = tl.lastIndex { $0.location <= oldEnd } ?? 0
+        // One more block on each side: an edit can join or split neighbours.
+        let i0 = max(0, min(first, last) - 1), i1 = min(tl.count - 1, max(first, last) + 1)
+        let start = i0 == 0 ? 0 : NSMaxRange(tl[i0 - 1])
+        let end = i1 == tl.count - 1 ? doc.textLength : tl[i1 + 1].location
+        guard end + delta >= start else { return nil }
+        let region = NSRange(location: start, length: end + delta - start)
+        var part = style(text.substring(with: region))
+        if part.openEnded && NSMaxRange(region) < text.length { return nil }
+        part.shift(by: start)
+        doc.replace(NSRange(location: start, length: end - start), with: part, delta: delta)
+        return region
+    }
+
+    /// Inline markdown to a finished attributed string (markers removed). Used for table cells.
+    func render(_ source: String) -> NSAttributedString {
+        let d = style(source)
+        let out = NSMutableAttributedString(string: source)
+        d.apply(to: out, in: NSRange(location: 0, length: out.length), theme: theme, revealed: { _ in true }, blockHeight: { _ in 0 })
+        for m in d.spans.flatMap(\.markers).sorted(by: { $0.location > $1.location }) where NSMaxRange(m) <= out.length {
+            out.deleteCharacters(in: m)
+        }
+        return out
+    }
+
+    // MARK: - Source positions
+
+    /// cmark gives 1-based line and 1-based UTF-8 column. The text view needs UTF-16 offsets.
+    private func offset(_ loc: SourceLocation) -> Int {
+        guard loc.line >= 1, loc.line <= lineStarts.count else { return u.count }
+        var i = lineStarts[loc.line - 1]
+        let end = loc.line < lineStarts.count ? lineStarts[loc.line] : u.count
+        var bytes = loc.column - 1
+        while bytes > 0, i < end {
+            let c = u[i]
+            if c < 0x80 { bytes -= 1; i += 1 }
+            else if c < 0x800 { bytes -= 2; i += 1 }
+            else if UTF16.isLeadSurrogate(c) { bytes -= 4; i += 2 }
+            else { bytes -= 3; i += 1 }
+        }
+        return min(i, end)
+    }
+
+    private func range(_ m: Markup?) -> NSRange? {
+        guard let r = m?.range else { return nil }
+        let lo = offset(r.lowerBound), hi = offset(r.upperBound)
+        return hi > lo ? NSRange(location: lo, length: hi - lo) : nil
+    }
+
+    private func string(_ r: NSRange) -> String { String(utf16CodeUnits: Array(u[r.location..<NSMaxRange(r)]), count: r.length) }
+
+    private func lineRanges(in r: NSRange) -> [NSRange] {
+        var out: [NSRange] = []
+        var lo = 0, hi = lineStarts.count - 1
+        while lo < hi { let mid = (lo + hi + 1) / 2; if lineStarts[mid] <= r.location { lo = mid } else { hi = mid - 1 } }
+        var line = lo
+        while line < lineStarts.count, lineStarts[line] < NSMaxRange(r) {
+            let start = max(lineStarts[line], r.location)
+            var end = min(line + 1 < lineStarts.count ? lineStarts[line + 1] : u.count, NSMaxRange(r))
+            while end > start, u[end - 1] == 10 || u[end - 1] == 13 { end -= 1 }
+            out.append(NSRange(location: start, length: end - start))
+            line += 1
+        }
+        return out
+    }
+
+    private func match(_ pattern: String, in r: NSRange) -> NSTextCheckingResult? {
+        let s = string(r)
+        let re = regexCache[pattern] ?? (try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))
+        regexCache[pattern] = re
+        return re.firstMatch(in: s, range: NSRange(location: 0, length: r.length))?.adjustingRanges(offset: r.location)
+    }
+    private var regexCache: [String: NSRegularExpression] = [:]
+
+    // MARK: - Tree walk
+
+    private struct Ctx { var size: CGFloat; var bold = false; var italic = false; var mono = false }
+
+    private func font(_ c: Ctx) -> UIFont { theme.font(size: c.size, bold: c.bold, italic: c.italic, mono: c.mono) }
+
+    private func add(_ r: NSRange, _ attrs: [NSAttributedString.Key: Any]) {
+        if r.length > 0 { doc.ops.append((r, attrs)) }
+    }
+
+    private func addSpan(reveal: NSRange, markers: [NSRange]) {
+        let ms = markers.filter { $0.length > 0 }
+        guard !ms.isEmpty else { return }
+        for m in ms { add(m, [.foregroundColor: theme.marker]) }
+        doc.spans.append(Span(reveal: reveal, markers: ms))
+    }
+
+    private func visit(_ m: Markup, _ ctx: Ctx) {
+        switch m {
+        case let h as Heading:
+            guard let r = range(h) else { break }
+            var c = ctx
+            c.size = theme.size * theme.headingScale[min(max(h.level, 1), 6) - 1]
+            c.bold = true
+            let ps = NSMutableParagraphStyle()
+            ps.paragraphSpacingBefore = theme.size * 0.4
+            add(r, [.font: font(c), .paragraphStyle: ps])
+            if let first = range(h.child(at: 0)) {
+                addSpan(reveal: r, markers: [NSRange(location: r.location, length: first.location - r.location)])
+            }
+            doc.headings.append(HeadingInfo(level: h.level, title: h.plainText, location: r.location))
+            inlines(h, c)
+
+        case let p as Paragraph:
+            if p.childCount == 1, let img = p.child(at: 0) as? Image, let r = range(p) {
+                doc.blocks.append(Block(range: r, kind: .image(source: img.source ?? "", alt: img.plainText), key: "image:" + (img.source ?? "")))
+            } else {
+                inlines(p, ctx)
+            }
+
+        case let q as BlockQuote:
+            guard let r = range(q) else { break }
+            let lines = lineRanges(in: r)
+            var markers = lines.compactMap { match("^[ \\t]*(>[ \\t]?)+", in: $0)?.range }
+            var color = UIColor.separator
+            if let first = lines.first, let a = match("^[ \\t]*>[ \\t]*(\\[!)(NOTE|TIP|IMPORTANT|WARNING|CAUTION)(\\])", in: first) {
+                let colors: [String: UIColor] = ["NOTE": .systemBlue, "TIP": .systemGreen, "IMPORTANT": .systemPurple, "WARNING": .systemOrange, "CAUTION": .systemRed]
+                color = colors[string(a.range(at: 2)).uppercased()] ?? color
+                markers += [a.range(at: 1), a.range(at: 3)]
+            }
+            let ps = NSMutableParagraphStyle()
+            ps.firstLineHeadIndent = 14; ps.headIndent = 14
+            add(r, [.mdDecoration: Decoration.quote(color), .paragraphStyle: ps, .foregroundColor: theme.quote])
+            addSpan(reveal: r, markers: markers)
+            for child in q.children { visit(child, ctx) }
+            if color != .separator, let first = lines.first, let a = match("(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\]", in: first) {
+                add(a.range(at: 1), [.foregroundColor: color, .font: theme.font(size: ctx.size, bold: true)])
+            }
+
+        case let code as CodeBlock:
+            guard let r = range(code) else { break }
+            if code.language?.lowercased() == "mermaid" {
+                doc.blocks.append(Block(range: r, kind: .mermaid(code.code), key: "mermaid:" + code.code))
+                break
+            }
+            add(r, [.font: theme.font(size: ctx.size, mono: true), .mdDecoration: Decoration.code])
+            let lines = lineRanges(in: r)
+            if let first = lines.first, lines.count > 1, match("^[ \\t]*(```|~~~)", in: first) != nil {
+                var fences = [first]
+                if let last = lines.last, match("^[ \\t]*(```|~~~)[ \\t]*$", in: last) != nil { fences.append(last) }
+                addSpan(reveal: r, markers: fences)
+            }
+
+        case is ThematicBreak:
+            guard let r = range(m) else { break }
+            let ps = NSMutableParagraphStyle()
+            ps.minimumLineHeight = theme.font().lineHeight
+            add(r, [.mdDecoration: Decoration.rule, .paragraphStyle: ps])
+            addSpan(reveal: r, markers: [r])
+
+        case let item as ListItem:
+            guard let r = range(item) else { break }
+            if let mk = match("^(?:[-*+]|\\d{1,9}[.)])[ \\t]+(?:\\[[ x]\\][ \\t]+)?", in: r)?.range {
+                var lineStart = r.location
+                while lineStart > 0, u[lineStart - 1] != 10, u[lineStart - 1] != 13 { lineStart -= 1 }
+                let prefix = string(NSRange(location: lineStart, length: NSMaxRange(mk) - lineStart))
+                let indent = indentCache[prefix] ?? (prefix as NSString).size(withAttributes: [.font: theme.font()]).width
+                indentCache[prefix] = indent
+                let ps = NSMutableParagraphStyle()
+                ps.headIndent = indent
+                add(r, [.paragraphStyle: ps])
+                add(mk, [.foregroundColor: theme.quote])
+            }
+            for child in item.children { visit(child, ctx) }
+
+        case let table as Markdown.Table:
+            guard let r = range(table) else { break }
+            func cells<S: Sequence>(_ s: S) -> [String] where S.Element == Markdown.Table.Cell {
+                s.map { $0.children.map { $0.format() }.joined() }
+            }
+            let data = TableData(
+                header: cells(table.head.cells),
+                rows: table.body.rows.map { cells($0.cells) },
+                alignments: table.columnAlignments.map { $0 == .center ? .center : $0 == .right ? .right : .left })
+            doc.blocks.append(Block(range: r, kind: .table(data), key: "table:" + string(r)))
+
+        case is HTMLBlock:
+            if let r = range(m) { add(r, [.font: theme.font(size: ctx.size, mono: true), .foregroundColor: theme.quote]) }
+
+        case is Strong:
+            var c = ctx; c.bold = true
+            wrap(m, c, [.font: font(c)])
+        case is Emphasis:
+            var c = ctx; c.italic = true
+            wrap(m, c, [.font: font(c)])
+        case is Strikethrough:
+            wrap(m, ctx, [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
+        case let link as Markdown.Link:
+            wrap(m, ctx, [.foregroundColor: theme.link, .mdLink: link.destination ?? ""])
+        case is InlineCode:
+            guard let r = range(m) else { break }
+            var c = ctx; c.mono = true
+            add(r, [.font: font(c), .backgroundColor: theme.codeBackground])
+            var n = 0
+            while n < r.length / 2, u[r.location + n] == 96 { n += 1 }
+            addSpan(reveal: r, markers: [NSRange(location: r.location, length: n), NSRange(location: NSMaxRange(r) - n, length: n)])
+        case is Image:
+            if let r = range(m) { add(r, [.foregroundColor: theme.quote]) }
+
+        default:
+            for child in m.children { visit(child, ctx) }
+        }
+    }
+
+    /// Styles a node with children. The markers are the parts of the node outside its children.
+    private func wrap(_ m: Markup, _ ctx: Ctx, _ attrs: [NSAttributedString.Key: Any]) {
+        if let r = range(m) {
+            add(r, attrs)
+            if let f = range(m.child(at: 0)), let l = range(m.child(at: m.childCount - 1)),
+               f.location >= r.location, NSMaxRange(l) <= NSMaxRange(r) {
+                addSpan(reveal: r, markers: [
+                    NSRange(location: r.location, length: f.location - r.location),
+                    NSRange(location: NSMaxRange(l), length: NSMaxRange(r) - NSMaxRange(l))])
+            }
+        }
+        inlines(m, ctx)
+    }
+
+    /// Visits inline children. Handles <sub> and <sup> pairs, which arrive as separate HTML nodes.
+    private func inlines(_ parent: Markup, _ ctx: Ctx) {
+        var open: (tag: String, range: NSRange)?
+        for child in parent.children {
+            guard let html = child as? InlineHTML, let r = range(child) else { visit(child, ctx); continue }
+            let tag = html.rawHTML.lowercased()
+            if tag == "<sub>" || tag == "<sup>" {
+                open = (tag, r)
+            } else if let o = open, tag == "</" + o.tag.dropFirst() {
+                let inner = NSRange(location: NSMaxRange(o.range), length: r.location - NSMaxRange(o.range))
+                add(inner, [.font: theme.font(size: ctx.size * 0.72, bold: ctx.bold, italic: ctx.italic),
+                            .baselineOffset: ctx.size * (o.tag == "<sub>" ? -0.2 : 0.35)])
+                addSpan(reveal: NSUnionRange(o.range, r), markers: [o.range, r])
+                open = nil
+            } else {
+                add(r, [.foregroundColor: theme.marker])
+            }
+        }
+    }
+}

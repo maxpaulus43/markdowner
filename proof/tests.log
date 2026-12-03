@@ -1,0 +1,31 @@
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.044 (0.048) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.044 (0.049) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.027 (0.029) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.017 (0.019) seconds
+** TEST SUCCEEDED **
+Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' passed (0.008 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' passed (0.006 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' passed (0.003 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' passed (0.004 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' started.
+Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' passed (0.006 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' started.
+Test Case '-[MarkdownerTests.StylerTests testBlockMarkers]' passed (0.005 seconds).
+Test Case '-[MarkdownerTests.StylerTests testBlockMarkers]' started.
+Test Case '-[MarkdownerTests.StylerTests testHeadingsForContents]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testHeadingsForContents]' started.
+Test Case '-[MarkdownerTests.StylerTests testIncrementalUpdateMatchesFullStyle]' passed (0.008 seconds).
+Test Case '-[MarkdownerTests.StylerTests testIncrementalUpdateMatchesFullStyle]' started.
+Test Case '-[MarkdownerTests.StylerTests testInlineMarkers]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testInlineMarkers]' started.
+Test Case '-[MarkdownerTests.StylerTests testOffsetsWithNonASCIIAndSecondLine]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.StylerTests testOffsetsWithNonASCIIAndSecondLine]' started.
+Test Case '-[MarkdownerTests.StylerTests testOverlayBlocks]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testOverlayBlocks]' started.
+Test Case '-[MarkdownerTests.StylerTests testRenderRemovesMarkers]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testRenderRemovesMarkers]' started.
+Test Case '-[MarkdownerTests.StylerTests testRevealRangeCoversWholeElement]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.StylerTests testRevealRangeCoversWholeElement]' started.
