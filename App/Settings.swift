@@ -1,0 +1,69 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// App settings. Stored in UserDefaults. The settings screen writes them, the editor reads them.
+enum Settings {
+    private static var d: UserDefaults { .standard }
+    /// 0 = same as the phone, 1 = light, 2 = dark.
+    static var appearance: UIUserInterfaceStyle { UIUserInterfaceStyle(rawValue: d.integer(forKey: "appearance")) ?? .unspecified }
+    static var design: UIFontDescriptor.SystemDesign { [.default, .serif, .rounded, .monospaced][min(max(d.integer(forKey: "font"), 0), 3)] }
+    static var textScale: CGFloat { let v = d.double(forKey: "textScale"); return v == 0 ? 1 : v }
+    static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
+    /// Changes when the editor must draw the text again.
+    static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview)" }
+
+    static func present(from vc: UIViewController) {
+        let host = UIHostingController(rootView: SettingsView())
+        host.sheetPresentationController?.detents = [.medium(), .large()]
+        vc.present(host, animated: true)
+    }
+}
+
+struct SettingsView: View {
+    @AppStorage("appearance") private var appearance = 0
+    @AppStorage("font") private var font = 0
+    @AppStorage("textScale") private var textScale = 1.0
+    @AppStorage("livePreview") private var livePreview = true
+    @AppStorage("notesFolderName") private var folder = ""
+    @State private var picking = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Theme") {
+                    Picker("Theme", selection: $appearance) {
+                        Text("Same as Phone").tag(0)
+                        Text("Light").tag(1)
+                        Text("Dark").tag(2)
+                    }.pickerStyle(.segmented)
+                }
+                Section("Text") {
+                    Picker("Font", selection: $font) {
+                        Text("System").tag(0)
+                        Text("Serif").tag(1)
+                        Text("Rounded").tag(2)
+                        Text("Mono").tag(3)
+                    }
+                    Stepper("Size: \(Int((textScale * 100).rounded())) %", value: $textScale, in: 0.8...1.6, step: 0.1)
+                    Toggle("Live Preview", isOn: $livePreview)
+                }
+                Section {
+                    Button(folder.isEmpty ? "Choose Notes Folder…" : "Change Notes Folder…") { picking = true }
+                } header: {
+                    Text("Notes Folder")
+                } footer: {
+                    Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Now: \(folder)")
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+                guard case .success(let url) = result else { return }
+                folder = url.lastPathComponent
+                DispatchQueue.global(qos: .utility).async { NotesFolder.save(url) }
+            }
+        }
+    }
+}

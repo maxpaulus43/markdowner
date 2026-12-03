@@ -1,4 +1,5 @@
 import UIKit
+import QuickLook
 
 final class MDTextView: UITextView {
     var lastTouch = CGPoint.zero
@@ -14,9 +15,13 @@ final class MDTextView: UITextView {
     }
 }
 
-/// Draws code backgrounds, quote bars and rules behind a paragraph.
+/// Draws code backgrounds, quote bars, rules, list bullets and todo boxes for a paragraph.
 final class DecoratedFragment: NSTextLayoutFragment {
-    var decoration = Decoration.code
+    var decoration: Decoration?
+    /// Character index in the paragraph, kind ("dot", "todo", "done") and font.
+    var bullet: (index: Int, kind: String, font: UIFont)?
+    /// False while the cursor is in the rule and the user sees "---".
+    var ruleVisible = true
 
     private var containerWidth: CGFloat { textLayoutManager?.textContainer?.size.width ?? 0 }
 
@@ -26,19 +31,34 @@ final class DecoratedFragment: NSTextLayoutFragment {
 
     override func draw(at point: CGPoint, in context: CGContext) {
         let x = point.x - layoutFragmentFrame.minX, h = layoutFragmentFrame.height
-        let rect: CGRect, color: UIColor
+        var rect = CGRect.zero, color = UIColor.clear
         switch decoration {
         case .code: rect = CGRect(x: x, y: point.y, width: containerWidth, height: h); color = .secondarySystemBackground
         case .quote(let c): rect = CGRect(x: x + 5, y: point.y, width: 3, height: h); color = c
-        case .rule: rect = CGRect(x: x + 5, y: point.y + h / 2, width: containerWidth - 10, height: 1); color = .separator
+        case .rule: if ruleVisible { rect = CGRect(x: x + 5, y: point.y + h / 2 - 1, width: containerWidth - 10, height: 2); color = .systemGray3 }
+        case nil: break
         }
         context.setFillColor(color.resolvedColor(with: .current).cgColor)
         context.fill(rect)
         super.draw(at: point, in: context)
+
+        guard let b = bullet, let line = textLineFragments.first(where: { NSLocationInRange(b.index, $0.characterRange) }) else { return }
+        let box = line.typographicBounds
+        let left = point.x + box.minX + line.locationForCharacter(at: b.index).x
+        UIGraphicsPushContext(context)
+        if b.kind == "dot" {
+            let dot = "•" as NSString, attrs: [NSAttributedString.Key: Any] = [.font: b.font, .foregroundColor: UIColor.label]
+            dot.draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - b.font.lineHeight) / 2), withAttributes: attrs)
+        } else if let image = UIImage(systemName: b.kind == "done" ? "checkmark.square.fill" : "square", withConfiguration: UIImage.SymbolConfiguration(font: b.font)) {
+            let tint = (b.kind == "done" ? UIColor.systemBlue : .secondaryLabel).resolvedColor(with: .current)
+            image.withTintColor(tint, renderingMode: .alwaysOriginal).draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - image.size.height) / 2))
+        }
+        UIGraphicsPopContext()
     }
 }
 
-final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLayoutManagerDelegate, NSTextStorageDelegate {
+final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLayoutManagerDelegate, NSTextStorageDelegate,
+                                  UIGestureRecognizerDelegate, QLPreviewControllerDataSource {
     private let file: NoteFile
     private let io = DispatchQueue(label: "note.io")
     private let textView = MDTextView(usingTextLayoutManager: true)
@@ -53,6 +73,15 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private var loaded = false
     private var conflictShown = false
     private var dirty: (range: NSRange, delta: Int)?
+    private var textSettings = Settings.textSignature
+    private var previewURL: URL?
+    private lazy var bar = KeyboardBar { [weak self] in self?.press($0) }
+    private lazy var panel = KeyPanel { [weak self] in self?.press($0) }
+    private lazy var settingsButton: UIBarButtonItem = {
+        let b = UIBarButtonItem(image: UIImage(systemName: "gearshape"), primaryAction: UIAction { [weak self] _ in if let self { Settings.present(from: self) } })
+        b.accessibilityLabel = "Settings"
+        return b
+    }()
     private lazy var doneButton = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.textView.resignFirstResponder() })
     private lazy var tocButton: UIBarButtonItem = {
         let b = UIBarButtonItem(image: UIImage(systemName: "list.bullet.indent"), menu: UIMenu(title: "Contents", children: [
@@ -77,7 +106,17 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let close = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: UIAction { [weak self] _ in self?.close() })
         close.accessibilityLabel = "Notes"
         navigationItem.leftBarButtonItem = close
-        navigationItem.rightBarButtonItems = [tocButton]
+        navigationItem.rightBarButtonItems = [settingsButton, tocButton]
+
+        // Swipe from the left edge = back button.
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwipe))
+        edge.edges = .left
+        view.addGestureRecognizer(edge)
+        textView.panGestureRecognizer.require(toFail: edge)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedText))
+        tap.delegate = self
+        textView.addGestureRecognizer(tap)
+        textView.inputAccessoryView = bar
 
         textView.delegate = self
         textView.isEditable = false // until the file is loaded
@@ -102,6 +141,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(checkDisk), name: UIApplication.willEnterForegroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(saveNow), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(settingsChanged), name: UserDefaults.didChangeNotification, object: nil)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.rebuild() }
 
         rebuild()
@@ -129,9 +169,31 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         host.baseURL = file.url.deletingLastPathComponent()
         host.onTap = { [weak self] view in self?.tapped(overlay: view) }
         host.onResize = { [weak self] key in self?.blockResized(key) }
+        host.onPreview = { [weak self] url in
+            guard let self else { return }
+            self.previewURL = url
+            let viewer = QLPreviewController()
+            viewer.dataSource = self
+            self.present(viewer, animated: true)
+        }
         clearOverlays()
         restyle()
     }
+
+    @objc private func settingsChanged() {
+        DispatchQueue.main.async {
+            guard Settings.textSignature != self.textSettings else { return }
+            self.textSettings = Settings.textSignature
+            self.rebuild()
+        }
+    }
+
+    @objc private func edgeSwipe(_ g: UIScreenEdgePanGestureRecognizer) {
+        if g.state == .ended, g.translation(in: view).x > 50 { close() }
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewURL == nil ? 0 : 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { previewURL! as NSURL }
 
     // MARK: - Styling
 
@@ -161,6 +223,12 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         shownSpans = Set(doc.spans.indices.filter { isRevealed(doc.spans[$0].reveal) })
         shownBlocks = Set(doc.blocks.indices.filter { isRevealed(doc.blocks[$0].range) })
         apply([region])
+        placeOverlays()
+    }
+
+    /// After a text or style change: let the text view finish its layout first, then put the block views in place.
+    private func placeOverlays() {
+        textView.layoutIfNeeded()
         layoutOverlays()
     }
 
@@ -189,6 +257,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     /// True when the cursor or selection touches the range. Only while editing.
     private func isRevealed(_ r: NSRange) -> Bool {
+        guard styler.theme.livePreview else { return true } // live preview off: all raw
         guard textView.isFirstResponder else { return false }
         let sel = textView.selectedRange
         return sel.location <= NSMaxRange(r) && NSMaxRange(sel) >= r.location
@@ -204,7 +273,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         shownBlocks = blocks
         guard !changedSpans.isEmpty || !changedBlocks.isEmpty else { return }
         apply(changedSpans.map { doc.spans[$0].reveal } + changedBlocks.map { doc.blocks[$0].range })
-        if !changedBlocks.isEmpty { layoutOverlays() }
+        placeOverlays()
     }
 
     // MARK: - Block overlays
@@ -258,15 +327,20 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         }
         guard doc.textLength == textView.textStorage.length else { return }
         apply(doc.blocks.filter { $0.key == key }.map(\.range))
-        layoutOverlays()
+        placeOverlays()
     }
 
     func textLayoutManager(_ textLayoutManager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation, in textElement: NSTextElement) -> NSTextLayoutFragment {
-        if let p = textElement as? NSTextParagraph, p.attributedString.length > 0,
-           let d = p.attributedString.attribute(.mdDecoration, at: 0, effectiveRange: nil) as? Decoration {
+        if let s = (textElement as? NSTextParagraph)?.attributedString, s.length > 0 {
             let f = DecoratedFragment(textElement: textElement, range: textElement.elementRange)
-            f.decoration = d
-            return f
+            f.decoration = s.attribute(.mdDecoration, at: 0, effectiveRange: nil) as? Decoration
+            f.ruleVisible = s.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor == .clear
+            s.enumerateAttribute(.mdBullet, in: NSRange(location: 0, length: s.length)) { value, r, stop in
+                guard let kind = value as? String else { return }
+                f.bullet = (r.location, kind, s.attribute(.font, at: r.location, effectiveRange: nil) as? UIFont ?? styler.theme.font())
+                stop.pointee = true
+            }
+            if f.decoration != nil || f.bullet != nil { return f }
         }
         return NSTextLayoutFragment(textElement: textElement, range: textElement.elementRange)
     }
@@ -274,12 +348,13 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     // MARK: - Text view delegate
 
     func textViewDidChange(_ textView: UITextView) {
-        guard textView.markedTextRange == nil else { return }
+        // `dirty == nil`: this change is styled already (the app calls this function by hand after its own edits).
+        guard textView.markedTextRange == nil, let dirty else { return }
         #if DEBUG
         let t = CACurrentMediaTime()
         #endif
         restyle(edit: dirty)
-        dirty = nil
+        self.dirty = nil
         #if DEBUG
         NSLog("MDPERF restyle after edit: %.1f ms for %d chars", (CACurrentMediaTime() - t) * 1000, doc.textLength)
         #endif
@@ -287,12 +362,15 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         saveTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in self?.save() }
     }
 
-    func textViewDidChangeSelection(_ textView: UITextView) { updateReveal() }
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        updateReveal()
+        if textView.inputView != nil { panel.table = inTable }
+    }
 
     func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
         // In reading state, a tap on a link opens the link. It does not start editing.
         if let dest = link(at: self.textView.lastTouch) { open(dest); return false }
-        return true
+        return todo(at: self.textView.lastTouch) == nil // a tap on a todo box only ticks the box
     }
 
     func textViewDidBeginEditing(_ textView: UITextView) {
@@ -301,8 +379,70 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
-        navigationItem.rightBarButtonItems = [tocButton]
+        navigationItem.rightBarButtonItems = [settingsButton, tocButton]
+        textView.inputView = nil // next time: letters first
         updateReveal()
+    }
+
+    /// Enter continues a list, a quote or a table.
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard text == "\n", styler.theme.livePreview, let edit = EditorCommands.newline(in: textView.textStorage.string as NSString, at: range) else { return true }
+        perform(edit)
+        return false
+    }
+
+    // MARK: - Keyboard bar and commands
+
+    private var inTable: Bool {
+        EditorCommands.tableRange(in: textView.textStorage.string as NSString, at: textView.selectedRange.location) != nil
+    }
+
+    private func perform(_ edit: Edit?) {
+        guard let edit, let a = textView.position(from: textView.beginningOfDocument, offset: edit.range.location),
+              let b = textView.position(from: a, offset: edit.range.length), let r = textView.textRange(from: a, to: b) else { return }
+        textView.replace(r, withText: edit.text)
+        textView.selectedRange = edit.selection
+        textViewDidChange(textView)
+    }
+
+    private func press(_ key: Key) {
+        switch key {
+        case .cmd(let c): perform(EditorCommands.edit(c, in: textView.textStorage.string as NSString, selection: textView.selectedRange))
+        case .undo: textView.undoManager?.undo()
+        case .redo: textView.undoManager?.redo()
+        case .space: textView.insertText(" ")
+        case .backspace: textView.deleteBackward()
+        case .enter:
+            if textView(textView, shouldChangeTextIn: textView.selectedRange, replacementText: "\n") { textView.insertText("\n") }
+        case .panel:
+            textView.inputView = textView.inputView == nil ? panel : nil
+            panel.table = inTable
+            textView.reloadInputViews()
+        case .dismiss: textView.resignFirstResponder()
+        }
+        textViewDidChange(textView)
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    @objc private func tappedText(_ g: UITapGestureRecognizer) {
+        guard let box = todo(at: g.location(in: textView)) else { return }
+        let open = (textView.textStorage.string as NSString).character(at: box.location + 1) == 32
+        perform(Edit(range: NSRange(location: box.location + 1, length: 1), text: open ? "x" : " ", selection: textView.selectedRange))
+    }
+
+    /// The range of "[ ]" or "[x]" when the point is on a todo box.
+    private func todo(at point: CGPoint) -> NSRange? {
+        guard let pos = textView.closestPosition(to: point) else { return nil }
+        let caret = textView.caretRect(for: pos)
+        guard abs(caret.midY - point.y) < max(caret.height, 24), abs(caret.minX - point.x) < 30 else { return nil }
+        let i = textView.offset(from: textView.beginningOfDocument, to: pos), storage = textView.textStorage
+        for j in (i - 3)...(i + 1) where j >= 0 && j < storage.length {
+            var r = NSRange()
+            let window = NSRange(location: max(0, j - 3), length: min(storage.length, j + 4) - max(0, j - 3))
+            if let kind = storage.attribute(.mdBullet, at: j, longestEffectiveRange: &r, in: window) as? String, kind != "dot", r.length == 3 { return r }
+        }
+        return nil
     }
 
     // MARK: - Links and contents
@@ -355,7 +495,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     @objc private func saveNow() { save() }
 
     /// Leaves the editor, with any alert on top of it.
-    private func leave() { navigationController?.presentingViewController?.dismiss(animated: true) }
+    private func leave() {
+        view.window?.layer.add(Slide.from(.fromLeft), forKey: nil)
+        navigationController?.presentingViewController?.dismiss(animated: false)
+    }
 
     /// Back button. Saves first. Never traps the user when the drive is slow or the save fails.
     private func close() {

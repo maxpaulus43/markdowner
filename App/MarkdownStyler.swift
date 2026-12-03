@@ -7,12 +7,16 @@ import Markdown
 extension NSAttributedString.Key {
     static let mdDecoration = NSAttributedString.Key("mdDecoration")
     static let mdLink = NSAttributedString.Key("mdLink")
+    /// "dot", "todo" or "done". The layout fragment draws a bullet or a box on top of this character.
+    static let mdBullet = NSAttributedString.Key("mdBullet")
 }
 
 enum Decoration: Equatable { case code, quote(UIColor), rule }
 
 struct Theme {
-    var size: CGFloat = UIFont.preferredFont(forTextStyle: .body).pointSize
+    var size: CGFloat = UIFont.preferredFont(forTextStyle: .body).pointSize * Settings.textScale
+    var design = Settings.design
+    var livePreview = Settings.livePreview
     var text = UIColor.label
     var marker = UIColor.tertiaryLabel
     var link = UIColor.link
@@ -24,6 +28,7 @@ struct Theme {
         let s = size ?? self.size
         var f = mono ? UIFont.monospacedSystemFont(ofSize: s * 0.9, weight: bold ? .bold : .regular)
                      : UIFont.systemFont(ofSize: s, weight: bold ? .bold : .regular)
+        if !mono, design != .default, let d = f.fontDescriptor.withDesign(design) { f = UIFont(descriptor: d, size: 0) }
         if italic, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) {
             f = UIFont(descriptor: d, size: 0)
         }
@@ -41,6 +46,7 @@ enum BlockKind {
     case table(TableData)
     case image(source: String, alt: String)
     case mermaid(String)
+    case code(text: String, language: String?)
 }
 
 struct Block { let range: NSRange; let kind: BlockKind; let key: String }
@@ -102,14 +108,16 @@ struct StyledDoc {
         let ns = storage.string as NSString
         for block in blocks where NSIntersectionRange(block.range, range).length > 0 && NSMaxRange(block.range) <= ns.length && !revealed(block.range) {
             // First line reserves the height of the overlay view. The other lines collapse.
-            let first = NSIntersectionRange(ns.lineRange(for: NSRange(location: block.range.location, length: 0)), block.range)
+            // Whole lines: a block inside a list has spaces before it, and the line height comes from the first character of the line.
+            let first = ns.lineRange(for: NSRange(location: block.range.location, length: 0))
+            let lines = ns.lineRange(for: block.range)
             let tall = NSMutableParagraphStyle(), flat = NSMutableParagraphStyle()
             let h = blockHeight(block)
             tall.minimumLineHeight = h; tall.maximumLineHeight = h
             flat.maximumLineHeight = 0.01
             storage.addAttributes(Theme.hidden, range: block.range)
             storage.removeAttribute(.mdDecoration, range: block.range)
-            storage.addAttribute(.paragraphStyle, value: flat, range: block.range)
+            storage.addAttribute(.paragraphStyle, value: flat, range: lines)
             storage.addAttribute(.paragraphStyle, value: tall, range: first)
         }
     }
@@ -262,14 +270,19 @@ final class MarkdownStyler {
             let ps = NSMutableParagraphStyle()
             ps.paragraphSpacingBefore = theme.size * 0.4
             add(r, [.font: font(c), .paragraphStyle: ps])
-            if let first = range(h.child(at: 0)) {
+            let lines = lineRanges(in: r)
+            if lines.count > 1, let under = lines.last, match("^[ \\t]*(=+|-+)[ \\t]*$", in: under) != nil {
+                addSpan(reveal: r, markers: [under]) // heading with a line of = or - under it
+            } else if let first = range(h.child(at: 0)) {
                 addSpan(reveal: r, markers: [NSRange(location: r.location, length: first.location - r.location)])
             }
             doc.headings.append(HeadingInfo(level: h.level, title: h.plainText, location: r.location))
             inlines(h, c)
 
         case let p as Paragraph:
-            if p.childCount == 1, let img = p.child(at: 0) as? Image, let r = range(p) {
+            let only = p.childCount == 1 ? p.child(at: 0) : nil
+            let linked = (only as? Markdown.Link).flatMap { $0.childCount == 1 ? $0.child(at: 0) as? Image : nil }
+            if let img = only as? Image ?? linked, let r = range(p) {
                 doc.blocks.append(Block(range: r, kind: .image(source: img.source ?? "", alt: img.plainText), key: "image:" + (img.source ?? "")))
             } else {
                 inlines(p, ctx)
@@ -300,12 +313,22 @@ final class MarkdownStyler {
                 doc.blocks.append(Block(range: r, kind: .mermaid(code.code), key: "mermaid:" + code.code))
                 break
             }
+            // Reading: an overlay view that scrolls sideways. Cursor inside: raw text with the same colors.
             add(r, [.font: theme.font(size: ctx.size, mono: true), .mdDecoration: Decoration.code])
             let lines = lineRanges(in: r)
+            var body = r
             if let first = lines.first, lines.count > 1, match("^[ \\t]*(```|~~~)", in: first) != nil {
                 var fences = [first]
                 if let last = lines.last, match("^[ \\t]*(```|~~~)[ \\t]*$", in: last) != nil { fences.append(last) }
-                addSpan(reveal: r, markers: fences)
+                for f in fences { add(f, [.foregroundColor: theme.marker]) }
+                let end = fences.count > 1 ? fences[1].location : NSMaxRange(r)
+                body = NSRange(location: NSMaxRange(first), length: max(0, end - NSMaxRange(first)))
+            }
+            for t in Highlighter.tokens(string(body), language: code.language) {
+                add(NSRange(location: body.location + t.range.location, length: t.range.length), [.foregroundColor: t.color])
+            }
+            if theme.livePreview {
+                doc.blocks.append(Block(range: r, kind: .code(text: code.code, language: code.language), key: "code:\(code.language ?? ""):" + code.code))
             }
 
         case is ThematicBreak:
@@ -317,32 +340,53 @@ final class MarkdownStyler {
 
         case let item as ListItem:
             guard let r = range(item) else { break }
-            if let mk = match("^(?:[-*+]|\\d{1,9}[.)])[ \\t]+(?:\\[[ x]\\][ \\t]+)?", in: r)?.range {
+            if let found = match("^(?:([-*+])|\\d{1,9}[.)])(?:[ \\t]+|$)(?:(\\[[ x]\\])[ \\t]+)?", in: r) {
+                let mk = found.range, dot = found.range(at: 1), box = found.range(at: 2)
                 var lineStart = r.location
                 while lineStart > 0, u[lineStart - 1] != 10, u[lineStart - 1] != 13 { lineStart -= 1 }
-                let prefix = string(NSRange(location: lineStart, length: NSMaxRange(mk) - lineStart))
+                // The part of the marker that stays visible. It sets the indent of wrapped lines.
+                var shown = mk
+                add(mk, [.foregroundColor: theme.quote])
+                if theme.livePreview, box.location != NSNotFound {
+                    // Todo: hide "- ", draw a box on top of "[ ]".
+                    add(NSRange(location: r.location, length: box.location - r.location), Theme.hidden)
+                    add(box, [.foregroundColor: UIColor.clear, .mdBullet: u[box.location + 1] == 32 ? "todo" : "done"])
+                    add(NSRange(location: NSMaxRange(box) - 1, length: 1), [.kern: 5])
+                    shown = NSRange(location: box.location, length: NSMaxRange(mk) - box.location)
+                } else if theme.livePreview, dot.location != NSNotFound {
+                    add(dot, [.foregroundColor: UIColor.clear, .mdBullet: "dot"])
+                }
+                let prefix = string(NSRange(location: lineStart, length: r.location - lineStart)) + string(shown)
                 let indent = indentCache[prefix] ?? (prefix as NSString).size(withAttributes: [.font: theme.font()]).width
                 indentCache[prefix] = indent
                 let ps = NSMutableParagraphStyle()
-                ps.headIndent = indent
+                ps.headIndent = indent + (shown.location == mk.location ? 0 : 5)
                 add(r, [.paragraphStyle: ps])
-                add(mk, [.foregroundColor: theme.quote])
             }
             for child in item.children { visit(child, ctx) }
 
         case let table as Markdown.Table:
             guard let r = range(table) else { break }
             func cells<S: Sequence>(_ s: S) -> [String] where S.Element == Markdown.Table.Cell {
-                s.map { $0.children.map { $0.format() }.joined() }
+                // Trim: inside a list, `format()` puts the list indent before the text.
+                s.map { $0.children.map { $0.format() }.joined().trimmingCharacters(in: .whitespaces) }
             }
             let data = TableData(
                 header: cells(table.head.cells),
                 rows: table.body.rows.map { cells($0.cells) },
                 alignments: table.columnAlignments.map { $0 == .center ? .center : $0 == .right ? .right : .left })
+            add(r, [.font: theme.font(size: ctx.size, mono: true)]) // raw table: columns line up
             doc.blocks.append(Block(range: r, kind: .table(data), key: "table:" + string(r)))
 
         case is HTMLBlock:
-            if let r = range(m) { add(r, [.font: theme.font(size: ctx.size, mono: true), .foregroundColor: theme.quote]) }
+            guard let r = range(m) else { break }
+            add(r, [.font: theme.font(size: ctx.size, mono: true), .foregroundColor: theme.quote])
+            // HTML with only a picture in it, for example <p align="center"><img src="a.png"></p>.
+            if let img = match("<img\\s[^>]*?src\\s*=\\s*[\"']([^\"']+)[\"']", in: r),
+               string(r).replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let src = string(img.range(at: 1))
+                doc.blocks.append(Block(range: r, kind: .image(source: src, alt: ""), key: "image:" + src))
+            }
 
         case is Strong:
             var c = ctx; c.bold = true

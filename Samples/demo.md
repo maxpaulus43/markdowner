@@ -26,8 +26,10 @@ Water is H<sub>2</sub>O. Area is m<sup>2</sup>. Jump to [the table](#big-table).
 ## Code
 
 ```swift
-func hello() {
-    print("hi")
+// A long line must not wrap. Scroll the block sideways.
+func hello(name: String, count: Int = 3) -> String {
+    let text = "hi \(name)" + String(repeating: "!", count: count) // this comment makes the line very long
+    return text
 }
 ```
 
@@ -44,6 +46,8 @@ func hello() {
 ## Image
 
 ![A test picture](pic.png)
+
+![An SVG picture](shape.svg)
 
 ## Diagram
 

@@ -27,7 +27,31 @@ final class StylerTests: XCTestCase {
     func testBlockMarkers() {
         XCTAssertEqual(markers("## Title"), ["## "])
         XCTAssertEqual(markers("> [!NOTE]\n> hi"), ["> ", "[!", "]", "> "])
-        XCTAssertEqual(markers("```swift\nlet a = 1\n```"), ["```swift", "```"])
+        XCTAssertEqual(markers("Title\n---"), ["---"])
+    }
+
+    func testCodeBlockIsABlockWithColors() {
+        let d = style("```swift\nlet a = \"s\" // c\n```")
+        guard case .code(let text, let lang) = d.blocks.first?.kind else { return XCTFail("no code block") }
+        XCTAssertEqual([text, lang], ["let a = \"s\" // c\n", "swift"])
+        XCTAssertEqual(Highlighter.tokens("let a = \"s\" // c", language: "swift").map(\.range.location), [0, 8, 12])
+    }
+
+    /// A table inside a list item has spaces before it. The whole first line must get the height of the table view.
+    func testBlockInsideListReservesHeight() {
+        let s = "- item\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n"
+        let d = style(s)
+        XCTAssertEqual(d.blocks.count, 1)
+        let out = NSMutableAttributedString(string: s)
+        d.apply(to: out, in: NSRange(location: 0, length: out.length), theme: Theme(), revealed: { _ in false }, blockHeight: { _ in 99 })
+        let lineStart = (s as NSString).range(of: "  | a").location
+        XCTAssertEqual((out.attribute(.paragraphStyle, at: lineStart, effectiveRange: nil) as? NSParagraphStyle)?.minimumLineHeight, 99)
+    }
+
+    func testBulletsAndTodoBoxes() {
+        let s = "- a\n- [ ] b\n- [x] c"
+        let kinds = style(s).ops.compactMap { op in (op.attrs[.mdBullet] as? String).map { "\($0) " + (s as NSString).substring(with: op.range) } }
+        XCTAssertEqual(kinds, ["dot -", "todo [ ]", "done [x]"])
     }
 
     func testHeadingsForContents() {
@@ -134,5 +158,54 @@ final class NoteFileTests: XCTestCase {
         XCTAssertEqual(try disk(), "v1 mine")
         XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), "v2 theirs")
         XCTAssertEqual(try f.check(current: "v1 mine"), .none)
+    }
+}
+
+final class EditorCommandTests: XCTestCase {
+    /// "|" marks the cursor in the input and in the expected result.
+    private func run(_ input: String, _ f: (NSString, NSRange) -> Edit?) -> String? {
+        let at = (input as NSString).range(of: "|||").location
+        let text = NSMutableString(string: input.replacingOccurrences(of: "|||", with: ""))
+        guard let e = f(text, NSRange(location: at, length: 0)) else { return nil }
+        text.replaceCharacters(in: e.range, with: e.text)
+        text.insert("|||", at: e.selection.location)
+        return text as String
+    }
+    private func enter(_ s: String) -> String? { run(s) { EditorCommands.newline(in: $0, at: $1) } }
+    private func cmd(_ c: Command, _ s: String) -> String? { run(s) { EditorCommands.edit(c, in: $0, selection: $1) } }
+
+    func testEnterContinuesLists() {
+        XCTAssertEqual(enter("- a|||"), "- a\n- |||")
+        XCTAssertEqual(enter("  * a|||b"), "  * a\n  * |||b")
+        XCTAssertEqual(enter("9. a|||"), "9. a\n10. |||")
+        XCTAssertEqual(enter("- [x] a|||"), "- [x] a\n- [ ] |||")
+        XCTAssertEqual(enter("> a|||"), "> a\n> |||")
+        XCTAssertEqual(enter("- a\n- |||"), "- a\n|||") // empty item ends the list
+        XCTAssertNil(enter("plain|||"))
+    }
+
+    func testEnterAfterDashesMakesASeparator() {
+        XCTAssertEqual(enter("text\n---|||"), "text\n\n---\n|||")
+        XCTAssertNil(enter("text\n\n---|||"))
+        XCTAssertNil(enter("---\ntitle: x\n---|||")) // front matter stays as it is
+    }
+
+    func testButtons() {
+        XCTAssertEqual(cmd(.bold, "a |||b"), "a **|||**b")
+        XCTAssertEqual(cmd(.todo, "a|||"), "- [ ] a|||")
+        XCTAssertEqual(cmd(.todo, "- [ ] a|||"), "a|||")
+        XCTAssertEqual(cmd(.heading, "# a|||"), "## a|||")
+        XCTAssertEqual(cmd(.lineDown, "a|||\nb"), "b\na|||")
+        XCTAssertEqual(cmd(.indent, "- a|||"), "    - a|||")
+    }
+
+    func testTableCommands() {
+        let t = "| a | b |\n|---|:-:|\n| 1||| | 2 |"
+        XCTAssertEqual(cmd(.rowBelow, t), "| a   | b   |\n| --- | :-: |\n| 1   | 2   |\n| |||    |     |")
+        XCTAssertEqual(cmd(.colRight, t), "| a   |     | b   |\n| --- | --- | :-: |\n| 1   | |||    | 2   |")
+        XCTAssertEqual(cmd(.deleteCol, t), "| b   |\n| :-: |\n| 2||| |".replacingOccurrences(of: "2||| ", with: "2|||   "))
+        XCTAssertEqual(cmd(.cellRight, t), "| a   | b   |\n| --- | :-: |\n| 1   | 2||| |".replacingOccurrences(of: "2||| ", with: "2|||   "))
+        XCTAssertEqual(enter(t), "| a   | b   |\n| --- | :-: |\n| 1   | 2   |\n| |||    |     |")
+        XCTAssertNil(cmd(.rowBelow, "no | table|||"))
     }
 }

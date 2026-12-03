@@ -8,10 +8,14 @@ final class BlockHost {
     var baseURL: URL?
     var onResize: ((String) -> Void)?
     var onTap: ((UIView) -> Void)?
+    /// Long press on a picture or diagram. Gets a file to show in Apple's viewer.
+    var onPreview: ((URL) -> Void)?
 
     private let styler: MarkdownStyler
     private var tables: [String: TableView.Layout] = [:]
     private var sizes: [String: CGSize] = [:]
+    private var codes: [String: NSAttributedString] = [:]
+    private var files: [String: URL] = [:]
     private var failed = Set<String>()
     private var loading = Set<String>()
     private let images = NSCache<NSString, UIImage>()
@@ -27,7 +31,18 @@ final class BlockHost {
         case .mermaid:
             guard let s = sizes[block.key] else { return failed.contains(block.key) ? 44 : 120 }
             return s.height + 12
+        case .code(let text, let language):
+            return ceil(codeText(block.key, text, language).boundingRect(with: CGSize(width: 100_000, height: 100_000), options: .usesLineFragmentOrigin, context: nil).height) + 32
         }
+    }
+
+    private func codeText(_ key: String, _ text: String, _ language: String?) -> NSAttributedString {
+        if let s = codes[key] { return s }
+        let code = text.hasSuffix("\n") ? String(text.dropLast()) : text
+        let s = NSMutableAttributedString(string: code, attributes: [.font: styler.theme.font(mono: true), .foregroundColor: styler.theme.text])
+        for t in Highlighter.tokens(code, language: language) { s.addAttribute(.foregroundColor, value: t.color, range: t.range) }
+        codes[key] = s
+        return s
     }
 
     func view(for block: Block, width: CGFloat, traits: UITraitCollection) -> UIView {
@@ -57,6 +72,7 @@ final class BlockHost {
                 loadImage(key: block.key, source: source, maxPixel: max(width, 320) * traits.displayScale, scale: traits.displayScale)
             }
             container.accessibilityLabel = "Image. " + alt
+            container.longAction = { [weak self] in if let url = self?.files[block.key] { self?.onPreview?(url) } }
 
         case .mermaid(let source):
             let cacheKey = block.key + (dark ? "#dark" : "#light")
@@ -76,6 +92,28 @@ final class BlockHost {
                 }
             }
             container.accessibilityLabel = "Diagram"
+            container.longAction = { [weak self] in
+                guard let self, let png = self.images.object(forKey: cacheKey as NSString)?.pngData() else { return }
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("Diagram.png")
+                if (try? png.write(to: url)) != nil { self.onPreview?(url) }
+            }
+
+        case .code(let text, let language):
+            // ponytail: one label for the whole code block. A block with thousands of lines uses much memory. Draw only the visible lines if that happens.
+            let s = codeText(block.key, text, language)
+            let label = UILabel()
+            label.numberOfLines = 0
+            label.attributedText = s
+            label.frame.size = s.boundingRect(with: CGSize(width: 100_000, height: 100_000), options: .usesLineFragmentOrigin, context: nil).integral.size
+            let box = UIView(frame: content)
+            box.backgroundColor = styler.theme.codeBackground
+            box.layer.cornerRadius = 8
+            let sv = scroller(label, frame: box.bounds.insetBy(dx: 0, dy: 10))
+            sv.contentInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+            sv.contentOffset.x = -12
+            box.addSubview(sv)
+            container.addSubview(box)
+            container.accessibilityLabel = "Code. " + s.string
         }
         container.isAccessibilityElement = true
         return container
@@ -117,8 +155,15 @@ final class BlockHost {
             var image: UIImage?
             var natural = CGSize.zero
             // ponytail: remote images load with a blocking read on a background queue. Use URLSession with a disk cache if this is slow.
-            let src = remote != nil ? (try? Data(contentsOf: url)).flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
-                                    : CGImageSourceCreateWithURL(url as CFURL, nil)
+            var file = url
+            var data: Data?
+            if remote != nil {
+                data = try? Data(contentsOf: url)
+                // Keep a copy on disk for Apple's viewer.
+                file = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent.isEmpty ? "image" : url.lastPathComponent)
+                try? data?.write(to: file)
+            }
+            let src = remote != nil ? data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) } : CGImageSourceCreateWithURL(url as CFURL, nil)
             if let src, let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
                let w = props[kCGImagePropertyPixelWidth] as? CGFloat, let h = props[kCGImagePropertyPixelHeight] as? CGFloat,
                let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
@@ -130,11 +175,17 @@ final class BlockHost {
                 let rotated = (cg.width > cg.height) != (w > h)
                 natural = rotated ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
             }
+            // ImageIO cannot read SVG. The hidden web view can.
+            var svg: Data?
+            if image == nil, let d = data ?? (try? Data(contentsOf: url)), String(decoding: d.prefix(4096), as: UTF8.self).contains("<svg") { svg = d }
             DispatchQueue.main.async {
-                self.loading.remove(key)
-                if let image { self.images.setObject(image, forKey: key as NSString); self.sizes[key] = natural }
-                else { self.failed.insert(key) }
-                self.onResize?(key)
+                let done = { (image: UIImage?, size: CGSize) in
+                    self.loading.remove(key)
+                    if let image { self.images.setObject(image, forKey: key as NSString); self.sizes[key] = size; self.files[key] = file }
+                    else { self.failed.insert(key) }
+                    self.onResize?(key)
+                }
+                if let svg { Mermaid.shared.renderSVG(svg) { done($0, $0?.size ?? .zero) } } else { done(image, natural) }
             }
         }
     }
@@ -142,10 +193,13 @@ final class BlockHost {
 
 private final class TapView: UIView {
     var action: (() -> Void)?
+    var longAction: (() -> Void)?
     override init(frame: CGRect) {
         super.init(frame: frame)
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+        addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(long)))
     }
+    @objc private func long(_ g: UILongPressGestureRecognizer) { if g.state == .began { longAction?() } }
     required init?(coder: NSCoder) { fatalError() }
     @objc private func tap() { action?() }
 }
@@ -226,7 +280,7 @@ final class Mermaid: NSObject, WKNavigationDelegate {
     private let web: WKWebView
     private var ready = false
     private var busy = false
-    private var queue: [(source: String, dark: Bool, done: (UIImage?) -> Void)] = []
+    private var queue: [(js: String, args: [String: Any], done: (UIImage?) -> Void)] = []
 
     private override init() {
         web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
@@ -246,7 +300,31 @@ final class Mermaid: NSObject, WKNavigationDelegate {
     }
 
     func render(_ source: String, dark: Bool, done: @escaping (UIImage?) -> Void) {
-        queue.append((source, dark, done))
+        let js = """
+        mermaid.initialize({startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default'});
+        const out = document.getElementById('out');
+        const {svg} = await mermaid.render('g' + Date.now(), src);
+        out.innerHTML = svg;
+        const el = out.firstElementChild, vb = el.viewBox.baseVal;
+        el.setAttribute('width', vb.width); el.setAttribute('height', vb.height); el.style.maxWidth = 'none';
+        return [Math.ceil(vb.width) + 8, Math.ceil(vb.height) + 8];
+        """
+        queue.append((js, ["src": source, "dark": dark], done))
+        next()
+    }
+
+    /// SVG file to image. The SVG goes into an <img> tag, so scripts inside the file cannot run.
+    func renderSVG(_ data: Data, done: @escaping (UIImage?) -> Void) {
+        let js = """
+        const img = new Image();
+        img.src = 'data:image/svg+xml;base64,' + b64;
+        await img.decode();
+        const w = img.naturalWidth || 300, h = img.naturalHeight || 150;
+        img.width = w; img.height = h; img.style.display = 'block';
+        document.getElementById('out').replaceChildren(img);
+        return [w + 8, h + 8];
+        """
+        queue.append((js, ["b64": data.base64EncodedString()], done))
         next()
     }
 
@@ -269,16 +347,7 @@ final class Mermaid: NSObject, WKNavigationDelegate {
             self?.busy = false
             self?.next()
         }
-        let js = """
-        mermaid.initialize({startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default'});
-        const out = document.getElementById('out');
-        const {svg} = await mermaid.render('g' + Date.now(), src);
-        out.innerHTML = svg;
-        const el = out.firstElementChild, vb = el.viewBox.baseVal;
-        el.setAttribute('width', vb.width); el.setAttribute('height', vb.height); el.style.maxWidth = 'none';
-        return [Math.ceil(vb.width) + 8, Math.ceil(vb.height) + 8];
-        """
-        web.callAsyncJavaScript(js, arguments: ["src": job.source, "dark": job.dark], in: nil, in: .page) { [weak self] result in
+        web.callAsyncJavaScript(job.js, arguments: job.args, in: nil, in: .page) { [weak self] result in
             guard let self, case .success(let value) = result, let wh = value as? [Double], wh.count == 2, wh[0] > 0, wh[1] > 0 else { return finish(nil) }
             // PDF capture, not a view snapshot: it does not depend on the web view's size or position.
             let config = WKPDFConfiguration()

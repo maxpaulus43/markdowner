@@ -12,9 +12,13 @@ A personal iOS markdown editor. One user (the owner). Design model: typora.io (o
 | Storage priority | 1. Network drive (SMB through Files). 2. iCloud Drive. Google Drive: skipped for now. |
 | Editor | Native `UITextView` with TextKit 2. No web view for text. |
 | Live preview | Markdown marks hide when the cursor leaves the element. They show again when the cursor returns. |
-| Tables, images, Mermaid, alerts | Render as embedded block views. Wide blocks scroll sideways. A block becomes raw text when the cursor enters it. |
+| Tables, images, Mermaid, code blocks | Render as embedded block views. Wide blocks scroll sideways. A block becomes raw text when the cursor enters it. |
 | Mermaid | Bundled `mermaid.js` in an offscreen `WKWebView`, rendered to an image. Must work offline. |
 | Save | Autosave. No save button. |
+| Lists | `-`, `*`, `+` always show as a bullet. `- [ ]` always shows as a box; a tap ticks it. Enter continues a list; Enter on an empty item ends it. |
+| Keyboard | Bar above the keyboard plus a command panel that takes the place of the keyboard (model: Bear). In a table the panel shows table commands. The commands change the raw table text. |
+| Settings | One sheet (gear button in the browser and in the editor): theme (same as phone / light / dark), font, text size, live preview on/off, notes folder. |
+| Navigation | A note slides in from the right. Back button and swipe from the left edge both save and close. |
 | Conflict | On open and on resume, compare the file on disk with the version loaded. If it changed and there are local edits, show one alert: keep this version / keep the other version / keep both (writes the other as a copy next to the file). |
 
 Conflict note: the owner's answer was "ask the user". The three-button alert is the agent's reading of that answer.
@@ -29,11 +33,11 @@ P0
 - Smooth scroll on large files with many images. Low battery use. Load images lazily and downsample them.
 - Follow Apple's Human Interface Guidelines. Use system controls, Dynamic Type, dark mode, VoiceOver labels.
 
-P1 (do not build before P0 works; keep the door open)
-- Themes.
-- Toggle for live preview (off = raw text).
-- Keyboard toolbar with markdown buttons and a dismiss button (model: Bear). Auto-continue lists (ordered, unordered, todo).
-- Edit tables as a grid.
+P1 done (2026-12-03): theme picker, live preview toggle, keyboard bar and command panel, list auto-continue, table commands on raw text.
+
+P1 open (keep the door open)
+- Color themes (today: light / dark / font / size only).
+- Edit tables as a rendered grid (today the commands work on the raw table text).
 - Merge for conflicts. The "keep both" copy is the input for this.
 - Plugins. Today a new block type is one `BlockKind` case plus its code in `BlockHost` (`App/Blocks.swift`). Make that a registry when the first plugin comes.
 
@@ -58,21 +62,27 @@ P1 (do not build before P0 works; keep the door open)
 
 | File | Job |
 |---|---|
-| `App/AppDelegate.swift` | App start, Apple file browser, notes folder bookmark. |
-| `App/EditorViewController.swift` | Text view, live preview reveal, block overlays, contents menu, links, autosave, conflict alert. |
+| `App/AppDelegate.swift` | App start, Apple file browser, notes folder bookmark, theme override. |
+| `App/EditorViewController.swift` | Text view, live preview reveal, block overlays, bullets and todo boxes (drawn in `DecoratedFragment`), contents menu, links, keyboard commands, autosave, conflict alert. |
+| `App/EditorCommands.swift` | Pure text functions: Enter in lists and tables, all button commands, table commands. No UI. Tested. |
+| `App/KeyboardBar.swift` | Bar above the keyboard and the command panel. |
+| `App/Highlighter.swift` | Code colors. One generic tokenizer for all languages. |
+| `App/Settings.swift` | Settings values (UserDefaults) and the settings sheet (SwiftUI). |
 | `App/MarkdownStyler.swift` | Markdown source to attribute ranges, hideable markers, blocks, headings. Has the fast path for typing (`update`). |
-| `App/Blocks.swift` | Table, image and Mermaid views. Image downsampling. Mermaid renderer. |
+| `App/Blocks.swift` | Table, image, code and Mermaid views. Image downsampling. Mermaid and SVG renderer (hidden web view). Long press opens Quick Look. |
 | `App/NoteFile.swift` | Read, write, conflict detection. No UI. |
 
 How live preview works: the text view always holds the raw markdown. Markers get a 0.1 pt clear font when the cursor is not in their element. Tables, images and diagrams hide their source the same way; the first source line gets the height of the overlay view that sits on top.
 
 ## Status (2026-12-03)
 
-Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, 13 unit tests.
+Done and checked in the simulator (see `proof/`): reading, live preview, typing, tables with side scroll, local images, SVG images, Mermaid (light and dark), alerts, sub and superscript, contents menu, autosave, conflict alert with "keep both", dark mode, code colors and code side scroll, bullets, todo boxes with tap, separator, Enter continues lists, keyboard bar, command panel (text and table), settings sheet with theme picker, long press on an image opens Apple's viewer, swipe from the left edge goes back, 19 unit tests.
 
-Not checked yet, needs the real phone: network drive (SMB), iCloud Drive, notes folder bookmark, scroll smoothness and battery on a device.
+Not checked yet, needs the real phone: network drive (SMB), iCloud Drive, notes folder bookmark, Quick Look for a picture on a network drive, scroll smoothness and battery on a device.
 
-Known gaps: no tap on todo boxes, no syntax colors in code, HTML `<img>` tags and SVG images do not render, relative links to other notes do not open, a full restyle of a 1 MB note takes about 1 second on open.
+Known gaps: the back swipe does not follow the finger (it starts when the finger lifts), code colors are simple (keywords, strings, numbers, comments), remote SVG and dark mode colors inside SVG are not checked, relative links to other notes do not open, the numbers of a numbered list do not renumber, table commands work on raw text only, a full restyle of a 1 MB note takes about 1 second on open.
+
+Lesson: the text view's layout runs after an edit, not during it. After each text or style change call `placeOverlays()` (it does `layoutIfNeeded` first). If not, block views sit at the old position.
 
 ## Open risks (check early, report with proof)
 

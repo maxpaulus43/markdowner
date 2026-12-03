@@ -12,6 +12,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         window = UIWindow(windowScene: scene)
         window?.rootViewController = browser
+        window?.overrideUserInterfaceStyle = Settings.appearance
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.window?.overrideUserInterfaceStyle = Settings.appearance
+        }
         window?.makeKeyAndVisible()
         if let url = options.urlContexts.first?.url { browser.open(url) }
         #if DEBUG
@@ -45,7 +49,7 @@ enum NotesFolder {
 }
 
 /// Home screen: the Apple file browser.
-final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowserViewControllerDelegate, UIDocumentPickerDelegate {
+final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowserViewControllerDelegate {
     private var revealed = false
 
     init() {
@@ -58,13 +62,11 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
         delegate = self
         allowsDocumentCreation = true
         allowsPickingMultipleItems = false
-        let folder = UIBarButtonItem(image: UIImage(systemName: "folder.badge.gearshape"), primaryAction: UIAction { [weak self] _ in
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
-            picker.delegate = self
-            self?.present(picker, animated: true)
+        let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), primaryAction: UIAction { [weak self] _ in
+            if let self { Settings.present(from: self) }
         })
-        folder.accessibilityLabel = "Choose notes folder"
-        additionalTrailingNavigationBarButtonItems = [folder]
+        settings.accessibilityLabel = "Settings"
+        additionalTrailingNavigationBarButtonItems = [settings]
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -81,13 +83,9 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
     func open(_ url: URL) {
         let nav = UINavigationController(rootViewController: EditorViewController(url: url))
         nav.modalPresentationStyle = .fullScreen
-        (presentedViewController ?? self).present(nav, animated: true)
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
-        DispatchQueue.global(qos: .utility).async { NotesFolder.save(url) }
-        revealDocument(at: url, importIfNeeded: false)
+        // The note comes in from the right, like a pushed screen. Then "back" and the swipe from the left edge make sense.
+        view.window?.layer.add(Slide.from(.fromRight), forKey: nil)
+        (presentedViewController ?? self).present(nav, animated: false)
     }
 
     func documentBrowser(_ controller: UIDocumentBrowserViewController, didPickDocumentsAt documentURLs: [URL]) {
@@ -101,5 +99,16 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
 
     func documentBrowser(_ controller: UIDocumentBrowserViewController, didImportDocumentAt sourceURL: URL, toDestinationURL destinationURL: URL) {
         open(destinationURL)
+    }
+}
+
+enum Slide {
+    static func from(_ side: CATransitionSubtype) -> CATransition {
+        let t = CATransition()
+        t.type = .push
+        t.subtype = side
+        t.duration = 0.3
+        t.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        return t
     }
 }
