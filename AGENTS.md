@@ -101,7 +101,8 @@ Lessons from the table editor:
 
 ## App Store (state 2026-12-03)
 
-- Support and privacy pages: `/Users/me/c/markdowner-support` (same pattern as `little-strokes-support`). Not pushed yet. Planned address: `https://maxpaul.us/markdowner-support/`.
+- Support and privacy pages: `/Users/me/c/markdowner-support` (same pattern as `little-strokes-support`). Online since 2026-12-03 (GitHub repo `maxpaulus43/markdowner-support`, GitHub Pages): `https://maxpaul.us/markdowner-support/` and `.../privacy.html`.
+- App Store Connect (set up 2026-12-03): app record `Markdowner: Markdown Notes` (the name `Markdowner` was taken), Apple ID 6842712099, bundle ID `com.maxpaulus.Markdowner` (registered), SKU `markdowner`. Filled in: description, keywords, subtitle, support and privacy addresses, category (Productivity, Utilities), age rating 4+, content rights, privacy answer "no data collected" (not published yet). Seven screenshots uploaded (note, table cell, column menu, command panel, table, diagram, dark) (1206 x 2622, from the iPhone 17 Pro simulator; files and their notes are in `store/`; Apple refused 1320 x 2868 and the iPhone 17e size). Open: price, review contact, build upload, the Publish button on App Privacy.
 - Still the owner's job: test on the phone (list above), create the app in App Store Connect, store text, screenshots, TestFlight, submit.
 - Seen one time and not repeated: after link, back, and the "Cannot Open Note" alert, the editor closed by itself in the simulator. Guards were added in `open(_:)`. Watch for it.
 
