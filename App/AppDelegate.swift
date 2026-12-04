@@ -105,8 +105,22 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
     }
 
     func documentBrowser(_ controller: UIDocumentBrowserViewController, didRequestDocumentCreationWithHandler importHandler: @escaping (URL?, UIDocumentBrowserViewController.ImportMode) -> Void) {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Untitled.md")
-        do { try Data().write(to: url); importHandler(url, .move) } catch { importHandler(nil, .none) }
+        let alert = UIAlertController(title: "New Note", message: nil, preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = "Untitled"; $0.autocapitalizationType = .sentences; $0.clearButtonMode = .whileEditing }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in importHandler(nil, .none) })
+        let create = UIAlertAction(title: "Create", style: .default) { _ in
+            // "/" and ":" cannot be in a file name. An empty name becomes Untitled.
+            var name = (alert.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            while name.hasPrefix(".") { name.removeFirst() }
+            if name.isEmpty { name = "Untitled" }
+            if !name.lowercased().hasSuffix(".md") { name += ".md" }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            do { try Data().write(to: url); importHandler(url, .move) } catch { importHandler(nil, .none) }
+        }
+        alert.addAction(create)
+        alert.preferredAction = create
+        controller.present(alert, animated: true)
     }
 
     func documentBrowser(_ controller: UIDocumentBrowserViewController, didImportDocumentAt sourceURL: URL, toDestinationURL destinationURL: URL) {
