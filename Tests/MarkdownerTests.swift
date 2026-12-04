@@ -297,4 +297,17 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(EditorCommands.edit(.cellBreak, in: "ab", selection: NSRange(location: 1, length: 0))?.text, "<br>")
         XCTAssertEqual(Shortcut.current.first { $0.command == .bold }?.keys, "⌘B")
     }
+
+    func testPictureFolderAndLink() {
+        XCTAssertEqual(EditorCommands.pictureFolder(mode: 0, custom: "x", note: "Trip"), "")
+        XCTAssertEqual(EditorCommands.pictureFolder(mode: 1, custom: "", note: "Trip"), "assets")
+        XCTAssertEqual(EditorCommands.pictureFolder(mode: 2, custom: "", note: "My trip"), "My trip.assets")
+        XCTAssertEqual(EditorCommands.pictureFolder(mode: 3, custom: " ./pics/2026/ ", note: "Trip"), "pics/2026")
+        XCTAssertEqual(EditorCommands.pictureFolder(mode: 3, custom: "../other", note: "Trip"), "") // must stay below the note's folder
+        // In a line with text the picture gets its own paragraph. A space in the path is encoded.
+        let e = EditorCommands.picture("My trip.assets/a.jpg", in: "abc\ndef", selection: NSRange(location: 1, length: 0))
+        XCTAssertEqual(e.range, NSRange(location: 3, length: 0))
+        XCTAssertEqual(e.text, "\n\n![](My%20trip.assets/a.jpg)\n")
+        XCTAssertEqual(EditorCommands.picture("a.png", in: "", selection: NSRange(location: 0, length: 0)).text, "![](a.png)\n")
+    }
 }

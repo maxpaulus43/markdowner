@@ -4,7 +4,7 @@ import Foundation
 struct Edit: Equatable { var range: NSRange; var text: String; var selection: NSRange }
 
 enum Command {
-    case bold, italic, strike, code, link, heading, bullet, numbered, todo, quote, codeBlock, rule, table, date, indent, outdent, lineUp, lineDown
+    case bold, italic, strike, code, link, photo, heading, bullet, numbered, todo, quote, codeBlock, rule, table, date, indent, outdent, lineUp, lineDown
     case rowAbove, rowBelow, colLeft, colRight, deleteRow, deleteCol, rowUp, rowDown, colMoveLeft, colMoveRight
     case alignLeft, alignCenter, alignRight, cellUp, cellDown, cellLeft, cellRight, cellBreak
 }
@@ -132,6 +132,32 @@ enum EditorCommands {
         return nil
     }
 
+    // MARK: - Pictures
+
+    /// The folder for a new picture, relative to the folder of the note. "" = next to the note.
+    /// `mode`: 0 = next to the note, 1 = "assets", 2 = "<note name>.assets", 3 = `custom`.
+    /// A custom name that leaves the note's folder ("..", a full path) is not used.
+    static func pictureFolder(mode: Int, custom: String, note: String) -> String {
+        switch mode {
+        case 1: return "assets"
+        case 2: return note + ".assets"
+        case 3:
+            let parts = custom.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "." }
+            return parts.contains("..") ? "" : parts.joined(separator: "/")
+        default: return ""
+        }
+    }
+
+    /// Writes the picture link at the cursor. `path` is relative to the note.
+    static func picture(_ path: String, in text: NSString, selection sel: NSRange) -> Edit {
+        let link = "![](" + (path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path) + ")"
+        let line = lines(text, sel)
+        // Alone on its line the picture shows as a block. In a line with text, give it its own paragraph.
+        let lead = line.length == 0 ? "" : "\n\n"
+        let at = line.length == 0 ? sel.location : NSMaxRange(line)
+        return Edit(range: cursor(at), text: lead + link + "\n", selection: cursor(at + len(lead + link) + 1))
+    }
+
     // MARK: - Buttons
 
     static func edit(_ c: Command, in text: NSString, selection sel: NSRange, today: Date = Date()) -> Edit? {
@@ -152,6 +178,7 @@ enum EditorCommands {
         case .codeBlock:
             return Edit(range: block, text: "```\n" + text.substring(with: block) + "\n```", selection: cursor(block.location + 3))
         case .rule: return insertBlock("---\n", cursorAt: 4)
+        case .photo: return nil // needs the photo picker; see `picture` below
         // A table row is one line of text in markdown. "<br>" is the line break that GitHub shows inside a cell.
         case .cellBreak: return Edit(range: sel, text: "<br>", selection: cursor(sel.location + 4))
         case .table:

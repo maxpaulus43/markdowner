@@ -21,6 +21,7 @@ enum Key {
             case .strike: return ("strikethrough", "", "Strikethrough")
             case .code: return ("chevron.left.forwardslash.chevron.right", "", "Inline code")
             case .link: return ("link", "", "Link")
+            case .photo: return ("photo", "", "Photo")
             case .heading: return ("textformat.size", "", "Heading")
             case .bullet: return ("list.bullet", "", "Bullet list")
             case .numbered: return ("list.number", "", "Numbered list")
@@ -166,7 +167,7 @@ struct Shortcut {
 
 /// The bar above the keyboard.
 final class KeyboardBar: UIInputView {
-    static let textKeys: [Key] = [.panel, .undo, .redo] + [.todo, .bullet, .numbered, .heading, .bold, .italic, .code, .link, .outdent, .indent].map(Key.cmd)
+    static let textKeys: [Key] = [.panel, .undo, .redo] + [.todo, .bullet, .numbered, .heading, .bold, .italic, .code, .link, .photo, .outdent, .indent].map(Key.cmd)
 
     init(keys: [Key] = KeyboardBar.textKeys, press: @escaping (Key) -> Void) {
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 46), inputViewStyle: .keyboard)
@@ -208,7 +209,7 @@ final class KeyPanel: UIInputView {
     private static let textKeys: [[Key]] = [
         [.lineUp, .lineDown, .heading, .bold, .italic, .strike].map(Key.cmd),
         [.bullet, .numbered, .todo, .quote, .code, .codeBlock].map(Key.cmd),
-        [.outdent, .indent, .link, .table, .rule, .date].map(Key.cmd),
+        [.outdent, .indent, .link, .photo, .table, .rule, .date].map(Key.cmd),
         [.undo, .redo, .space, .enter, .backspace, .panel],
     ]
     private static let tableKeys: [[Key]] = [

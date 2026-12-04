@@ -1,9 +1,22 @@
 import UIKit
 import QuickLook
+import PhotosUI
+import UniformTypeIdentifiers
 
 final class MDTextView: UITextView {
     var lastTouch = CGPoint.zero
     var onLayout: (() -> Void)?
+    /// Paste of a picture (the clipboard has a picture and no text).
+    var onPastePicture: (() -> Void)?
+    private var pictureOnly: Bool { isEditable && UIPasteboard.general.hasImages && !UIPasteboard.general.hasStrings }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), pictureOnly { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+    override func paste(_ sender: Any?) {
+        if pictureOnly { onPastePicture?() } else { super.paste(sender) }
+    }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         lastTouch = point
@@ -69,7 +82,7 @@ final class DecoratedFragment: NSTextLayoutFragment {
 }
 
 final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLayoutManagerDelegate, NSTextStorageDelegate,
-                                  UIGestureRecognizerDelegate, QLPreviewControllerDataSource, UIContextMenuInteractionDelegate {
+                                  UIGestureRecognizerDelegate, QLPreviewControllerDataSource, UIContextMenuInteractionDelegate, PHPickerViewControllerDelegate {
     private let file: NoteFile
     private let io = DispatchQueue(label: "note.io")
     private let textView = MDTextView(usingTextLayoutManager: true)
@@ -201,6 +214,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         textView.smartQuotesType = .no
         textView.backgroundColor = .systemBackground
         textView.onLayout = { [weak self] in self?.layoutOverlays() }
+        textView.onPastePicture = { [weak self] in self?.pastePicture() }
         textView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(textView)
         NSLayoutConstraint.activate([
@@ -653,8 +667,77 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         textViewDidChange(textView)
     }
 
+    // MARK: - Add a picture
+
+    private func pickPhoto() {
+        var config = PHPickerConfiguration() // Apple's picker runs outside the app: no photo permission is necessary
+        config.filter = .images
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let p = results.first?.itemProvider else { return }
+        // A PNG (screenshot, drawing) stays as it is. All other types (HEIC, RAW, ...) become a JPEG that each markdown app can show.
+        let png = p.hasItemConformingToTypeIdentifier(UTType.png.identifier)
+        p.loadDataRepresentation(forTypeIdentifier: (png ? UTType.png : UTType.image).identifier) { [weak self] data, _ in
+            guard let data else { return }
+            self?.io.async { self?.addPicture(data, png: png) }
+        }
+    }
+
+    private func pastePicture() {
+        let board = UIPasteboard.general
+        if let d = board.data(forPasteboardType: UTType.png.identifier) { io.async { self.addPicture(d, png: true) } }
+        else if let d = board.image?.jpegData(compressionQuality: 0.85) { io.async { self.addPicture(d, png: false) } }
+    }
+
+    /// Saves the picture in the picture folder of Settings and writes its link at the cursor. Runs on `io`.
+    private func addPicture(_ data: Data, png: Bool) {
+        var data = data
+        if !png {
+            // ponytail: longest side 2048 pixels, JPEG quality 0.85. Make it a setting if users want full size photos.
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary),
+                  let jpeg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.85) else { return }
+            data = jpeg
+        }
+        let folder = Settings.pictureFolder(note: file.url.deletingPathExtension().lastPathComponent)
+        let base = file.url.deletingLastPathComponent()
+        let dir = folder.isEmpty ? base : base.appendingPathComponent(folder, isDirectory: true)
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        let stem = "IMG-" + f.string(from: Date())
+        var saved: String?
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // Never write over a file that is there.
+            for n in 1...99 where saved == nil {
+                let name = stem + (n == 1 ? "" : "-\(n)") + (png ? ".png" : ".jpg")
+                do { try data.write(to: dir.appendingPathComponent(name), options: .withoutOverwriting); saved = name }
+                catch CocoaError.fileWriteFileExists { continue }
+            }
+        } catch { NSLog("MDFILE picture not saved: \(error)") }
+        DispatchQueue.main.async {
+            guard let saved else {
+                // The file browser gives the app one file only. A new file next to the note needs the notes folder.
+                let alert = UIAlertController(title: "Cannot Save the Picture",
+                                              message: "The app cannot write in the folder of this note. Choose the notes folder in Settings, then try again.", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "Settings", style: .default) { _ in Settings.present(from: self) })
+                alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                self.present(alert, animated: true)
+                return
+            }
+            self.perform(EditorCommands.picture((folder.isEmpty ? "" : folder + "/") + saved, in: self.textView.textStorage.string as NSString, selection: self.textView.selectedRange))
+        }
+    }
+
     private func press(_ key: Key) {
         switch key {
+        case .cmd(.photo): pickPhoto()
         case .cmd(let c):
             perform(EditorCommands.edit(c, in: textView.textStorage.string as NSString, selection: textView.selectedRange))
             // A new table: go straight into its first cell.

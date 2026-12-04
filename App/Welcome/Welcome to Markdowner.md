@@ -16,6 +16,7 @@ To get this note again: **Settings → Show Welcome Guide**.
 - [Pictures](#pictures)
 - [Diagrams](#diagrams)
 - [Math](#math)
+- [Add a photo](#add-a-photo)
 - [Export](#export)
 - [The keyboard bar](#the-keyboard-bar)
 - [Where your notes are](#where-your-notes-are)
@@ -161,6 +162,10 @@ x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
 $$
 
 Put the cursor in a formula to change it. This works with no internet.
+
+## Add a photo
+
+Tap the picture button on the bar above the keyboard. Pick a photo. The app saves the photo next to the note and shows it in the note. In Settings you can pick a different folder for new pictures, for example `assets`.
 
 ## Export
 

@@ -12,6 +12,10 @@ enum Settings {
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
+    /// Where a new picture goes. See `EditorCommands.pictureFolder`.
+    static func pictureFolder(note: String) -> String {
+        EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
+    }
     /// Changes when the editor must draw the text again.
     static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview) \(richTables) \(readOnly)" }
 
@@ -36,6 +40,8 @@ struct SettingsView: View {
     @AppStorage("linkedTodos") private var linkedTodos = true
     @AppStorage("readOnly") private var readOnly = false
     @AppStorage("notesFolderName") private var folder = ""
+    @AppStorage("pictureFolder") private var pictureFolder = 0
+    @AppStorage("pictureFolderName") private var pictureFolderName = ""
     @State private var picking = false
     @State private var licenses = false
     @State private var darkIcon = UIApplication.shared.alternateIconName != nil
@@ -83,6 +89,20 @@ struct SettingsView: View {
                     Text("Notes Folder")
                 } footer: {
                     Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Now: \(folder)")
+                }
+                Section {
+                    Picker("New Pictures", selection: $pictureFolder) {
+                        Text("Next to the Note").tag(0)
+                        Text("assets").tag(1)
+                        Text("Note Name.assets").tag(2)
+                        Text("Other Folder").tag(3)
+                    }
+                    if pictureFolder == 3 {
+                        TextField("Folder name, for example pictures", text: $pictureFolderName)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                } footer: {
+                    Text("Where the app puts a photo that you add to a note. The folder is next to the note. The app makes it when it is not there.")
                 }
                 Section {
                     NavigationLink("Keyboard Shortcuts") { ShortcutsPage() }
