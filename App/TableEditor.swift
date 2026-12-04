@@ -29,6 +29,9 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     /// A picture of the selection that follows the finger, and the line that shows where it goes.
     private var lift: UIView?
     private var liftStart = CGPoint.zero, dropIndex = 0
+    /// The drag in progress and the timer that scrolls when the finger is near an edge.
+    private weak var dragGesture: UIPanGestureRecognizer?
+    private var dragTimer: CADisplayLink?
     private let marker = UIView()
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
     private lazy var bar = KeyboardBar(keys: [.cellLeft, .cellRight, .cellUp, .cellDown, .bold, .italic, .code, .strike, .link].map(Key.cmd)) { [weak self] in self?.press($0) }
@@ -137,6 +140,46 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
 
     // MARK: - Selection, drag and menu
 
+    /// Starts and stops the timer for a drag. Call it first in each drag handler.
+    private func autoScroll(for g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began:
+            dragGesture = g
+            dragTimer?.invalidate()
+            dragTimer = CADisplayLink(target: self, selector: #selector(autoScrollStep))
+            dragTimer?.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60)
+            dragTimer?.add(to: .main, forMode: .common)
+        case .ended, .cancelled, .failed:
+            dragTimer?.invalidate()
+            dragTimer = nil
+        default: break
+        }
+    }
+
+    /// The finger is near an edge: scroll a small step. Rows scroll the note. Columns scroll the table.
+    /// A finger that does not move sends no events, thus the timer calls the drag handler again.
+    @objc private func autoScrollStep() {
+        guard let g = dragGesture, g.state == .changed, let s = selection else { return }
+        var note = superview
+        while let v = note, !(v is UIScrollView) { note = v.superview }
+        guard let sv = s.rows ? note as? UIScrollView : scroll else { return }
+        let inset = sv.adjustedContentInset, p = g.location(in: sv), zone: CGFloat = 50
+        // `v` = finger, `lo...hi` = the part you can see, `o` = scroll position, `end` = the largest scroll position.
+        func step(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat, _ o: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
+            let depth = min(zone, max(0, v - (hi - zone))) - min(zone, max(0, lo + zone - v))
+            return min(max(o + depth * 0.15, start), max(start, end)) // at most 7.5 points for each frame
+        }
+        var o = sv.contentOffset
+        if s.rows {
+            o.y = step(p.y, sv.bounds.minY + inset.top, sv.bounds.maxY - inset.bottom, o.y, -inset.top, sv.contentSize.height - sv.bounds.height + inset.bottom)
+        } else {
+            o.x = step(p.x, sv.bounds.minX, sv.bounds.maxX, o.x, 0, sv.contentSize.width - sv.bounds.width)
+        }
+        guard o != sv.contentOffset else { return }
+        sv.contentOffset = o
+        if g.view is Dot { dotPanned(g) } else { handlePanned(g) }
+    }
+
     func clearSelection() {
         guard selection != nil else { return }
         selection = nil
@@ -169,6 +212,7 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
 
     /// Drag on a dot: more or fewer rows or columns.
     @objc private func dotPanned(_ g: UIPanGestureRecognizer) {
+        autoScroll(for: g)
         guard let s = selection else { return }
         let p = g.location(in: grid)
         let i = s.rows ? index(p.y, layout.rowH) : index(p.x, layout.colW)
@@ -179,8 +223,8 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     }
 
     /// Drag on a handle: moves the selected rows or columns.
-    /// ponytail: the table does not scroll while you drag. Add auto-scroll if wide tables need it.
     @objc private func handlePanned(_ g: UIPanGestureRecognizer) {
+        autoScroll(for: g)
         let rows = g.view === rowHandle
         switch g.state {
         case .began:
@@ -195,13 +239,14 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
             picture.alpha = 0.9
             scroll.addSubview(picture)
             lift = picture
-            liftStart = picture.center
+            let f = g.location(in: scroll)
+            liftStart = CGPoint(x: picture.center.x - f.x, y: picture.center.y - f.y) // from the finger to the middle of the picture
             dropIndex = s.range.lowerBound
             UISelectionFeedbackGenerator().selectionChanged()
         case .changed:
             guard let lift, let s = selection else { return }
-            let t = g.translation(in: scroll), p = g.location(in: grid)
-            lift.center = CGPoint(x: liftStart.x + (rows ? 0 : t.x), y: liftStart.y + (rows ? t.y : 0))
+            let f = g.location(in: scroll), p = g.location(in: grid)
+            lift.center = rows ? CGPoint(x: lift.center.x, y: f.y + liftStart.y) : CGPoint(x: f.x + liftStart.x, y: lift.center.y)
             // The nearest border between two rows or columns.
             let sizes = rows ? layout.rowH : layout.colW, v = rows ? p.y : p.x
             var b = 0, edge: CGFloat = 0
