@@ -11,25 +11,30 @@ enum Settings {
     static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
+    static var readOnly: Bool { d.bool(forKey: "readOnly") }
     /// Changes when the editor must draw the text again.
-    static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview) \(richTables)" }
+    static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview) \(richTables) \(readOnly)" }
 
     static var licenses: String { Bundle.main.url(forResource: "Licenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 
     static func present(from vc: UIViewController) {
-        let host = UIHostingController(rootView: SettingsView())
+        let host = UIHostingController(rootView: SettingsView(showGuide: { [weak vc] in
+            vc?.dismiss(animated: true) { if let vc { Onboarding.present(from: vc) } }
+        }))
         host.sheetPresentationController?.detents = [.medium(), .large()]
         vc.present(host, animated: true)
     }
 }
 
 struct SettingsView: View {
+    var showGuide: () -> Void = {}
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("font") private var font = 0
     @AppStorage("textScale") private var textScale = 1.0
     @AppStorage("livePreview") private var livePreview = true
     @AppStorage("richTables") private var richTables = true
     @AppStorage("linkedTodos") private var linkedTodos = true
+    @AppStorage("readOnly") private var readOnly = false
     @AppStorage("notesFolderName") private var folder = ""
     @State private var picking = false
     @State private var licenses = false
@@ -63,6 +68,11 @@ struct SettingsView: View {
                     Toggle("Table Editor", isOn: $richTables).disabled(!livePreview)
                 }
                 Section {
+                    Toggle("Read Only", isOn: $readOnly)
+                } footer: {
+                    Text("Notes open for reading only. The keyboard stays away. You can select and copy text.")
+                }
+                Section {
                     Toggle("Linked Checkboxes", isOn: $linkedTodos)
                 } footer: {
                     Text("A tick on an item also ticks the items nested below it. An item with nested items is ticked when all of them are ticked.")
@@ -77,6 +87,7 @@ struct SettingsView: View {
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
                     Button("Licenses") { licenses = true }
+                    Button("Show Welcome Guide") { showGuide() }
                 }
             }
             .navigationTitle("Settings")

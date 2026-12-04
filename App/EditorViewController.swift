@@ -149,7 +149,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             let result = Result { try self.file.load() }
             DispatchQueue.main.async {
                 switch result {
-                case .success(let text): self.loaded = true; self.textView.isEditable = true; self.setText(text)
+                case .success(let text): self.loaded = true; self.applyReadOnly(); self.setText(text)
                 case .failure(let error): self.fail(error)
                 }
             }
@@ -188,10 +188,18 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         restyle()
     }
 
+    /// Read only: no typing, no keyboard, no command bar. Select and copy still work.
+    private func applyReadOnly() {
+        textView.isEditable = !Settings.readOnly
+        textView.inputAccessoryView = Settings.readOnly ? nil : bar
+        if Settings.readOnly { textView.resignFirstResponder() }
+    }
+
     @objc private func settingsChanged() {
         DispatchQueue.main.async {
             guard Settings.textSignature != self.textSettings else { return }
             self.textSettings = Settings.textSignature
+            if self.loaded { self.applyReadOnly() }
             self.rebuild()
         }
     }
@@ -266,7 +274,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     /// True when the cursor or selection touches the range. Only while editing.
     private func isRevealed(_ r: NSRange) -> Bool {
         guard styler.theme.livePreview else { return true } // live preview off: all raw
-        guard textView.isFirstResponder else { return false }
+        guard textView.isFirstResponder, !Settings.readOnly else { return false }
         let sel = textView.selectedRange
         return sel.location <= NSMaxRange(r) && NSMaxRange(sel) >= r.location
     }
@@ -336,7 +344,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     private func tapped(overlay: UIView) {
-        guard let id = overlays.first(where: { $0.value === overlay })?.key, let i = overlayBlock[id], i < doc.blocks.count else { return }
+        guard !Settings.readOnly, let id = overlays.first(where: { $0.value === overlay })?.key, let i = overlayBlock[id], i < doc.blocks.count else { return }
         textView.becomeFirstResponder()
         textView.selectedRange = NSRange(location: doc.blocks[i].range.location, length: 0)
     }
@@ -552,6 +560,11 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     @objc private func tappedText(_ g: UITapGestureRecognizer) {
+        if Settings.readOnly {
+            // Read only: no "begin editing" call comes, so the link opens from here.
+            if let dest = link(at: g.location(in: textView)) { open(dest) }
+            return
+        }
         guard let box = todo(at: g.location(in: textView)) else { return }
         perform(EditorCommands.toggleTodo(in: textView.textStorage.string as NSString, box: box, linked: Settings.linkedTodos, selection: textView.selectedRange))
     }
@@ -589,7 +602,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             let slug = { (s: String) in
                 s.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "_" }.replacingOccurrences(of: " ", with: "-")
             }
-            if let h = doc.headings.first(where: { slug($0.title) == dest.dropFirst().lowercased() }) { scroll(to: h.location) }
+            // A moment later: the tap that opened the link is still in progress, and the text view moves back when it ends.
+            if let h = doc.headings.first(where: { slug($0.title) == dest.dropFirst().lowercased() }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.scroll(to: h.location) }
+            }
         } else if let url = URL(string: dest), ["http", "https", "mailto"].contains(url.scheme ?? "") {
             UIApplication.shared.open(url)
         } else if let path = dest.split(separator: "#").first?.removingPercentEncoding, URL(string: dest)?.scheme == nil {
@@ -626,13 +642,21 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         guard let tlm = textView.textLayoutManager, let tcm = tlm.textContentManager,
               let loc = tcm.location(tcm.documentRange.location, offsetBy: location),
               let upTo = NSTextRange(location: tcm.documentRange.location, end: loc) else { return }
-        tlm.ensureLayout(for: upTo)
-        tlm.ensureLayout(for: NSTextRange(location: loc))
-        guard let fragment = tlm.textLayoutFragment(for: loc) else { return }
-        let top = textView.adjustedContentInset.top
-        let maxY = max(-top, textView.contentSize.height - textView.bounds.height + textView.adjustedContentInset.bottom)
-        let y = min(fragment.layoutFragmentFrame.minY + textView.textContainerInset.top - 8 - top, maxY)
-        textView.setContentOffset(CGPoint(x: 0, y: y), animated: true)
+        // TextKit 2 guesses the height of text that is not on screen. The guess is wrong for a long note or large text.
+        // So: jump, let the text view do the layout there, then measure again. Stop when the place does not move.
+        // ponytail: no animation, a jump that corrects itself in an animation needs the scroll delegate; add when the hard jump annoys.
+        for _ in 0..<4 {
+            tlm.ensureLayout(for: upTo)
+            tlm.ensureLayout(for: NSTextRange(location: loc))
+            guard let fragment = tlm.textLayoutFragment(for: loc) else { return }
+            let top = textView.adjustedContentInset.top
+            let maxY = max(-top, textView.contentSize.height - textView.bounds.height + textView.adjustedContentInset.bottom)
+            let y = min(fragment.layoutFragmentFrame.minY + textView.textContainerInset.top - 8 - top, maxY)
+            if abs(textView.contentOffset.y - y) < 1 { break }
+            textView.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            textView.layoutIfNeeded()
+        }
+        placeOverlays()
     }
 
     // MARK: - Save and conflicts

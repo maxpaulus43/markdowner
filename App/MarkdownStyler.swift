@@ -18,7 +18,7 @@ struct Theme {
     var design = Settings.design
     var livePreview = Settings.livePreview
     /// Tables stay a grid while you edit them. Off: a table becomes raw text when the cursor enters it.
-    var richTables = Settings.richTables && Settings.livePreview
+    var richTables = Settings.richTables && Settings.livePreview && !Settings.readOnly
     var text = UIColor.label
     var marker = UIColor.tertiaryLabel
     var link = UIColor.link
@@ -36,7 +36,13 @@ struct Theme {
         }
         return f
     }
-    var base: [NSAttributedString.Key: Any] { [.font: font(), .foregroundColor: text] }
+    /// A little air between the lines of a paragraph.
+    var lineGap: CGFloat { size * 0.1 }
+    var base: [NSAttributedString.Key: Any] {
+        let ps = NSMutableParagraphStyle()
+        ps.lineSpacing = lineGap
+        return [.font: font(), .foregroundColor: text, .paragraphStyle: ps]
+    }
     static let hidden: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 0.1), .foregroundColor: UIColor.clear]
 }
 
@@ -303,7 +309,7 @@ final class MarkdownStyler {
                 markers += [a.range(at: 1), a.range(at: 3)]
             }
             let ps = NSMutableParagraphStyle()
-            ps.firstLineHeadIndent = 14; ps.headIndent = 14
+            ps.firstLineHeadIndent = 14; ps.headIndent = 14; ps.lineSpacing = theme.lineGap
             add(r, [.mdDecoration: Decoration.quote(color), .paragraphStyle: ps, .foregroundColor: theme.quote])
             addSpan(reveal: r, markers: markers)
             for child in q.children { visit(child, ctx) }
@@ -366,7 +372,7 @@ final class MarkdownStyler {
                 let indent = indentCache[prefix] ?? (prefix as NSString).size(withAttributes: [.font: theme.font()]).width
                 indentCache[prefix] = indent
                 let ps = NSMutableParagraphStyle()
-                ps.headIndent = indent + (shown.location == mk.location ? 0 : 9)
+                ps.headIndent = indent + (shown.location == mk.location ? 0 : 9); ps.lineSpacing = theme.lineGap
                 add(r, [.paragraphStyle: ps])
             }
             for child in item.children { visit(child, ctx) }

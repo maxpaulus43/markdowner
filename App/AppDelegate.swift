@@ -49,7 +49,7 @@ enum NotesFolder {
 }
 
 /// Home screen: the Apple file browser.
-final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowserViewControllerDelegate, UIDocumentPickerDelegate {
+final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowserViewControllerDelegate {
     private var revealed = false
 
     init() {
@@ -81,28 +81,15 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
         welcome()
     }
 
-    /// First start: explain the notes folder one time.
+    /// First start: the welcome guide.
     private func welcome() {
         let d = UserDefaults.standard
-        guard !d.bool(forKey: "welcomed"), d.data(forKey: "notesFolder") == nil, d.string(forKey: "openPath") == nil, presentedViewController == nil else { return }
-        let alert = UIAlertController(title: "Welcome to Markdowner", message: "Choose the folder that holds your notes. Then pictures next to a note and links to other notes work. You can change the folder later in Settings.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Choose Folder…", style: .default) { [weak self] _ in
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
-            picker.delegate = self
-            self?.present(picker, animated: true)
-        })
-        alert.addAction(UIAlertAction(title: "Not Now", style: .cancel))
-        // A moment later: the file browser is not ready for an alert when it first shows.
+        guard !d.bool(forKey: Onboarding.seenKey), d.string(forKey: "openPath") == nil else { return }
+        // A moment later: the file browser is not ready to present when it first shows.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self, self.presentedViewController == nil, self.view.window != nil else { return }
-            self.present(alert, animated: true) { d.set(true, forKey: "welcomed") }
+            Onboarding.present(from: self)
         }
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
-        UserDefaults.standard.set(url.lastPathComponent, forKey: "notesFolderName")
-        DispatchQueue.global(qos: .utility).async { NotesFolder.save(url) }
     }
 
     func open(_ url: URL) {
