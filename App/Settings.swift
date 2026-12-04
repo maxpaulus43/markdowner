@@ -84,6 +84,11 @@ struct SettingsView: View {
                 } footer: {
                     Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Now: \(folder)")
                 }
+                Section {
+                    NavigationLink("Keyboard Shortcuts") { ShortcutsPage() }
+                } footer: {
+                    Text("For a keyboard that you connect to the iPhone or iPad.")
+                }
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
                     Button("Licenses") { licenses = true }
@@ -103,4 +108,75 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+/// Settings > Keyboard Shortcuts. A tap on a command opens a sheet that waits for the new keys.
+struct ShortcutsPage: View {
+    @State private var list = Shortcut.current
+    @State private var editing: Int?
+    @State private var clash = ""
+
+    var body: some View {
+        List {
+            ForEach([false, true], id: \.self) { table in
+                Section(table ? "Table" : "Text") {
+                    ForEach(list.indices.filter { list[$0].table == table }, id: \.self) { i in
+                        Button { clash = ""; editing = i } label: { LabeledContent(list[i].label, value: list[i].keys) }.tint(.primary)
+                    }
+                }
+            }
+            Section {
+                Text("Tap a command to change its keys. You need a connected keyboard for that. The table commands work while the cursor is in a table.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                Button("Reset to Defaults", role: .destructive) { Shortcut.reset(); list = Shortcut.current }
+            }
+        }
+        .navigationTitle("Keyboard Shortcuts")
+        .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            VStack(spacing: 16) {
+                Text(editing.map { list[$0].label } ?? "").font(.headline)
+                Text("Press the new keys on the keyboard. Use Command or Control.").multilineTextAlignment(.center)
+                Text(clash).foregroundStyle(.red)
+                Button("Cancel") { editing = nil }
+                KeyCatcher { input, flags in
+                    guard let i = editing else { return }
+                    if let other = list.indices.first(where: { $0 != i && list[$0].input == input && list[$0].flags == flags }) {
+                        clash = "\(list[other].label) uses \(list[other].keys)."
+                        return
+                    }
+                    Shortcut.set(list[i].command, input: input, flags: flags)
+                    list = Shortcut.current
+                    editing = nil
+                }.frame(width: 0, height: 0)
+            }
+            .padding()
+            .presentationDetents([.medium])
+        }
+    }
+}
+
+/// Takes the keyboard focus and reports the next key press that has Command or Control.
+struct KeyCatcher: UIViewRepresentable {
+    var got: (String, UIKeyModifierFlags) -> Void
+
+    final class Catcher: UIView {
+        var got: (String, UIKeyModifierFlags) -> Void = { _, _ in }
+        override var canBecomeFirstResponder: Bool { true }
+        override func didMoveToWindow() { if window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } } }
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            guard let key = presses.first?.key else { return super.pressesBegan(presses, with: event) }
+            let flags = key.modifierFlags.intersection([.command, .control, .alternate, .shift])
+            var input = Shortcut.clean(key.charactersIgnoringModifiers)
+            // With Shift, iOS can report "*" for the 8 key. A key command needs "8". The digit keys are key codes 30 (1) to 39 (0).
+            // ponytail: only the digits are mapped back. Shift with other symbol keys (for example "?") is saved as iOS reports it.
+            if (30...39).contains(key.keyCode.rawValue) { input = String((key.keyCode.rawValue - 29) % 10) }
+            guard !input.isEmpty, !flags.isDisjoint(with: [.command, .control]) else { return super.pressesBegan(presses, with: event) }
+            got(input, flags)
+        }
+    }
+
+    func makeUIView(context: Context) -> Catcher { Catcher() }
+    func updateUIView(_ v: Catcher, context: Context) { v.got = got }
 }

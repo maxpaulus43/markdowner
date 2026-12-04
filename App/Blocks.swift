@@ -322,6 +322,7 @@ final class TableView: UIView {
         var rowH: [CGFloat] = []
         var size = CGSize.zero
         static let pad = CGSize(width: 10, height: 7)
+        static let br = try! NSRegularExpression(pattern: "<br\\s*/?>", options: .caseInsensitive)
 
         /// `raw`: the cell that is edited now. It is measured as plain text, with its markdown marks.
         init(_ data: TableModel, styler: MarkdownStyler, raw: (row: Int, col: Int)? = nil) {
@@ -335,6 +336,12 @@ final class TableView: UIView {
                     let text = c < row.count ? row[c] : ""
                     let isRaw = raw.map { $0.row == r && $0.col == c } ?? false
                     let s = NSMutableAttributedString(attributedString: isRaw ? NSAttributedString(string: text + " ", attributes: styler.theme.base) : styler.render(text))
+                    // "<br>" is a line break in a cell (GitHub does the same). The cell that is edited shows it as text.
+                    if !isRaw {
+                        for m in Layout.br.matches(in: s.string, range: NSRange(location: 0, length: s.length)).reversed() {
+                            s.replaceCharacters(in: m.range, with: "\n")
+                        }
+                    }
                     let all = NSRange(location: 0, length: s.length)
                     let ps = NSMutableParagraphStyle()
                     ps.alignment = data.align[c] == "lr" ? .center : data.align[c] == "r" ? .right : .left

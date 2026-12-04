@@ -114,7 +114,7 @@ func greet(_ name: String, times: Int = 2) -> String {
 
 ## Tables
 
-Tap a cell to type. Return goes to the next cell. Return in the last cell adds a row.
+Tap a cell to type. Return goes to the next cell. Return in the last cell adds a row. For a new line inside a cell, write `<br>` (the bar above the keyboard has a button for it).
 
 Tap the handle above a column or left of a row to select it. Drag the handle to move it. Tap the handle again for the menu (add, align, delete). Wide tables move sideways.
 
@@ -122,7 +122,7 @@ Tap the handle above a column or left of a row to select it. Drag the handle to 
 |:-----|:-------:|-----:|-------|
 | Lisbon | Portugal | 4 | Take the **tram 28** |
 | Porto | Portugal | 2 | Walk across the bridge |
-| Madrid | Spain | 3 | Go to the Prado |
+| Madrid | Spain | 3 | Go to the Prado<br>Eat late |
 
 To make a new table, use the **Table** button in the command panel.
 

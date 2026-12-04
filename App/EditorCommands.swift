@@ -6,7 +6,7 @@ struct Edit: Equatable { var range: NSRange; var text: String; var selection: NS
 enum Command {
     case bold, italic, strike, code, link, heading, bullet, numbered, todo, quote, codeBlock, rule, table, date, indent, outdent, lineUp, lineDown
     case rowAbove, rowBelow, colLeft, colRight, deleteRow, deleteCol, rowUp, rowDown, colMoveLeft, colMoveRight
-    case alignLeft, alignCenter, alignRight, cellUp, cellDown, cellLeft, cellRight
+    case alignLeft, alignCenter, alignRight, cellUp, cellDown, cellLeft, cellRight, cellBreak
 }
 
 /// Pure text functions for the keyboard buttons and the Enter key. No UI.
@@ -152,6 +152,8 @@ enum EditorCommands {
         case .codeBlock:
             return Edit(range: block, text: "```\n" + text.substring(with: block) + "\n```", selection: cursor(block.location + 3))
         case .rule: return insertBlock("---\n", cursorAt: 4)
+        // A table row is one line of text in markdown. "<br>" is the line break that GitHub shows inside a cell.
+        case .cellBreak: return Edit(range: sel, text: "<br>", selection: cursor(sel.location + 4))
         case .table:
             let head = "| Column 1 | Column 2 |\n| --- | --- |\n| "
             return insertBlock(head + " |  |\n", cursorAt: len(head))

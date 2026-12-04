@@ -262,4 +262,25 @@ final class EditorCommandTests: XCTestCase {
         let got = EditorCommands.trim(NSRange(location: 0, length: 17), markers: doc.spans.flatMap(\.markers), in: text as NSString)
         XCTAssertEqual((text as NSString).substring(with: got), "test like this")
     }
+
+    func testShortcutsAreUnique() {
+        XCTAssertEqual(Set(Shortcut.all.map(\.keys)).count, Shortcut.all.count)
+        XCTAssertEqual(Shortcut.all.first { $0.command == .strike }?.keys, "⇧⌘X")
+        // A change from Settings shows in `current`. Reset brings the default back.
+        Shortcut.set(.bold, input: "j", flags: [.command, .control])
+        XCTAssertEqual(Shortcut.current.first { $0.command == .bold }?.keys, "⌃⌘J")
+        XCTAssertEqual(Shortcut.current.map { "\($0.command)" }, Shortcut.all.map { "\($0.command)" })
+        // The name of an arrow key keeps its spelling. Letters go to lower case.
+        Shortcut.set(.indent, input: UIKeyCommand.inputRightArrow.lowercased(), flags: [.command, .alternate])
+        XCTAssertEqual(Shortcut.current.first { $0.command == .indent }?.keys, "⌥⌘→")
+        XCTAssertEqual(Shortcut.clean("B"), "b")
+        Shortcut.reset()
+        // "<br>" in a cell is a line break: the row gets higher.
+        let one = TableView.Layout(TableModel(rows: [["a"], ["b c"]], align: [""]), styler: MarkdownStyler())
+        let two = TableView.Layout(TableModel(rows: [["a"], ["b<br>c"]], align: [""]), styler: MarkdownStyler())
+        XCTAssertGreaterThan(two.rowH[1], one.rowH[1])
+        XCTAssertEqual(two.cells[1][0].string, "b\nc")
+        XCTAssertEqual(EditorCommands.edit(.cellBreak, in: "ab", selection: NSRange(location: 1, length: 0))?.text, "<br>")
+        XCTAssertEqual(Shortcut.current.first { $0.command == .bold }?.keys, "⌘B")
+    }
 }

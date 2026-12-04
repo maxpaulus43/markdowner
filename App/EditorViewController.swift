@@ -101,6 +101,25 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     // MARK: - Setup
 
+    private var keyboardEnd: CGRect? // screen coordinates
+
+    @objc private func keyboardMoved(_ n: Notification) {
+        keyboardEnd = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        view.setNeedsLayout()
+    }
+
+    /// With a physical keyboard the bar sits alone at the bottom, on top of the text view:
+    /// the keyboard layout guide does not move for it (seen on an iPad, 2026-12-04). Give the text room to scroll clear of the bar.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let end = keyboardEnd, let screen = view.window?.windowScene?.screen else { return }
+        let overlap = max(0, textView.frame.maxY - view.convert(end, from: screen.coordinateSpace).minY)
+        if textView.contentInset.bottom != overlap {
+            textView.contentInset.bottom = overlap
+            textView.verticalScrollIndicatorInsets.bottom = overlap
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
@@ -145,6 +164,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(checkDisk), name: UIApplication.willEnterForegroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(saveNow), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         nc.addObserver(self, selector: #selector(settingsChanged), name: UserDefaults.didChangeNotification, object: nil)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.rebuild() }
 
@@ -577,6 +597,17 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         case .dismiss: textView.resignFirstResponder()
         }
         textViewDidChange(textView)
+    }
+
+    /// Shortcuts for a physical keyboard. Only while the cursor is in the note text (a table cell of the table editor has its own, in `TableEditor`).
+    override var keyCommands: [UIKeyCommand]? {
+        guard textView.isFirstResponder, !Settings.readOnly else { return nil }
+        let table = inTable // raw table text (Table Editor off)
+        return Shortcut.current.filter { !$0.table || table }.map { $0.keyCommand(#selector(shortcut)) }
+    }
+
+    @objc private func shortcut(_ k: UIKeyCommand) {
+        if let c = Shortcut.command(of: k) { press(.cmd(c)) }
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }

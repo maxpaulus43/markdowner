@@ -36,7 +36,7 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     private var dragTimer: CADisplayLink?
     private let marker = UIView()
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
-    private lazy var bar = KeyboardBar(keys: [.cellLeft, .cellRight, .cellUp, .cellDown, .bold, .italic, .code, .strike, .link].map(Key.cmd)) { [weak self] in self?.press($0) }
+    private lazy var bar = KeyboardBar(keys: [.cellLeft, .cellRight, .cellUp, .cellDown, .cellBreak, .bold, .italic, .code, .strike, .link].map(Key.cmd)) { [weak self] in self?.press($0) }
 
     var height: CGFloat { layout.size.height + TableEditor.top + 12 }
 
@@ -411,12 +411,23 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         focus(row, col)
     }
 
+    /// These change the text of the cell. The other commands change the table.
+    private static let format: [Command] = [.bold, .italic, .code, .strike, .link, .cellBreak]
+
+    /// Shortcuts for a physical keyboard while the cursor is in a cell: the table commands and the text formats.
+    override var keyCommands: [UIKeyCommand]? {
+        Shortcut.current.filter { $0.table || TableEditor.format.contains($0.command) }.map { $0.keyCommand(#selector(shortcut)) }
+    }
+
+    @objc private func shortcut(_ k: UIKeyCommand) {
+        if let c = Shortcut.command(of: k) { press(.cmd(c)) }
+    }
+
     private func press(_ key: Key) {
         switch key {
         case .dismiss: endCell()
         case .cmd(let c):
-            let format: [Command] = [.bold, .italic, .code, .strike, .link]
-            guard format.contains(c) else { return run(c) }
+            guard TableEditor.format.contains(c) else { return run(c) }
             guard let edit = EditorCommands.edit(c, in: field.text as NSString, selection: field.selectedRange) else { return }
             field.text = (field.text as NSString).replacingCharacters(in: edit.range, with: edit.text)
             field.selectedRange = edit.selection
