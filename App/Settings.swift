@@ -10,6 +10,7 @@ enum Settings {
     static var textScale: CGFloat { let v = d.double(forKey: "textScale"); return v == 0 ? 1 : v }
     static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
+    static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
     /// Changes when the editor must draw the text again.
     static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview) \(richTables)" }
 
@@ -28,6 +29,7 @@ struct SettingsView: View {
     @AppStorage("textScale") private var textScale = 1.0
     @AppStorage("livePreview") private var livePreview = true
     @AppStorage("richTables") private var richTables = true
+    @AppStorage("linkedTodos") private var linkedTodos = true
     @AppStorage("notesFolderName") private var folder = ""
     @State private var picking = false
     @State private var licenses = false
@@ -59,6 +61,11 @@ struct SettingsView: View {
                     Stepper("Size: \(Int((textScale * 100).rounded())) %", value: $textScale, in: 0.8...1.6, step: 0.1)
                     Toggle("Live Preview", isOn: $livePreview)
                     Toggle("Table Editor", isOn: $richTables).disabled(!livePreview)
+                }
+                Section {
+                    Toggle("Linked Checkboxes", isOn: $linkedTodos)
+                } footer: {
+                    Text("A tick on an item also ticks the items nested below it. An item with nested items is ticked when all of them are ticked.")
                 }
                 Section {
                     Button(folder.isEmpty ? "Choose Notes Folder…" : "Change Notes Folder…") { picking = true }

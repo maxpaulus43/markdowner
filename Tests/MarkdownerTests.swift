@@ -180,9 +180,30 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(enter("- [x] a|||"), "- [x] a\n- [ ] |||")
         XCTAssertEqual(enter("> a|||"), "> a\n> |||")
         XCTAssertEqual(enter("- a\n- |||"), "- a\n|||") // empty item ends the list
+        XCTAssertEqual(enter("- a\n    - b\n    - |||"), "- a\n    - b\n- |||") // a nested empty item goes one level out
+        XCTAssertEqual(enter("- [ ] a\n  - [ ] |||"), "- [ ] a\n- [ ] |||")
         XCTAssertNil(enter("plain|||"))
         XCTAssertEqual(enter("1. a|||\n2. b\n   more\n3. c\n\n4. d"), "1. a\n2. |||\n3. b\n   more\n4. c\n\n4. d") // items below go up by one
         XCTAssertEqual(enter("1. a|||\n1. b"), "1. a\n2. |||\n1. b") // a list that does not count up stays as it is
+    }
+
+    func testLinkedTodoBoxes() {
+        /// Taps the box on the line that has "@". Returns the text after the tap.
+        func tap(_ input: String, linked: Bool = true) -> String {
+            let at = (input as NSString).range(of: "@").location
+            let text = NSMutableString(string: input.replacingOccurrences(of: "@", with: ""))
+            let line = EditorCommands.lines(text, NSRange(location: at, length: 0))
+            let box = NSRange(location: text.range(of: "[", range: line).location, length: 3)
+            let e = EditorCommands.toggleTodo(in: text, box: box, linked: linked, selection: NSRange())
+            text.replaceCharacters(in: e.range, with: e.text)
+            return text as String
+        }
+        XCTAssertEqual(tap("- [ ] a@\n  - [ ] b\n    - [ ] c\n- [ ] d"), "- [x] a\n  - [x] b\n    - [x] c\n- [ ] d") // parent ticks all below
+        XCTAssertEqual(tap("- [ ] a\n  - [ ] b@\n  - [x] c"), "- [x] a\n  - [x] b\n  - [x] c") // last child ticks the parent
+        XCTAssertEqual(tap("- [x] a\n  - [x] b\n  - [x] c@"), "- [ ] a\n  - [x] b\n  - [ ] c") // open child opens the parent
+        XCTAssertEqual(tap("- [ ] a\n  - [ ] b@\n  - [ ] c"), "- [ ] a\n  - [x] b\n  - [ ] c")
+        XCTAssertEqual(tap("- [ ] a@\n  - [ ] b", linked: false), "- [x] a\n  - [ ] b")
+        XCTAssertEqual(tap("text\n\n1. [x] a@\n\n   - [x] b\n\nend"), "text\n\n1. [ ] a\n\n   - [ ] b\n\nend")
     }
 
     func testEnterAfterDashesMakesASeparator() {

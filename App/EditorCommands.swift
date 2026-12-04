@@ -32,6 +32,45 @@ enum EditorCommands {
         return NSRange(location: start, length: contentsEnd - start)
     }
 
+    // MARK: - Todo boxes
+
+    /// Ticks or unticks the box at `box` (the range of "[ ]" or "[x]").
+    /// With `linked`, the boxes nested below get the same state, and each box above is ticked only when all boxes below it are ticked.
+    /// ponytail: reads all lines of the note on each tap. Limit the scan to the list around the box if a tap gets slow on a very large note.
+    static func toggleTodo(in text: NSString, box: NSRange, linked: Bool, selection: NSRange) -> Edit {
+        let on = text.character(at: box.location + 1) == 32
+        var set = [box.location + 1: on]
+        if linked {
+            // One row per line: indent width, place of the tick character (nil = no box), is it a list item, is it blank.
+            var rows: [(indent: Int, mark: Int?, item: Bool, blank: Bool)] = [], me = 0
+            text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byLines) { s, r, _, _ in
+                let s = s ?? "", m = first(listRE, s)
+                let lead = s.prefix { $0 == " " || $0 == "\t" }
+                let mark = m.flatMap { $0.range(at: 6).location == NSNotFound ? nil : r.location + $0.range(at: 6).location + 1 }
+                if mark == box.location + 1 { me = rows.count }
+                rows.append((lead.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }, mark, m != nil, lead.count == s.count))
+            }
+            func ticked(_ at: Int) -> Bool { set[at] ?? (text.character(at: at) != 32) }
+            func below(_ i: Int) -> [Int] {
+                var out: [Int] = [], j = i + 1
+                while j < rows.count, rows[j].blank || rows[j].indent > rows[i].indent { if let m = rows[j].mark { out.append(m) }; j += 1 }
+                return out
+            }
+            if !rows.isEmpty {
+                for m in below(me) { set[m] = on }
+                var cur = me
+                while let p = (0..<cur).last(where: { !rows[$0].blank && rows[$0].indent < rows[cur].indent }), rows[p].item {
+                    if let m = rows[p].mark { set[m] = below(p).allSatisfy(ticked) }
+                    cur = p
+                }
+            }
+        }
+        let lo = set.keys.min()!, hi = set.keys.max()!
+        let out = NSMutableString(string: text.substring(with: NSRange(location: lo, length: hi - lo + 1)))
+        for (at, v) in set { out.replaceCharacters(in: NSRange(location: at - lo, length: 1), with: v ? "x" : " ") }
+        return Edit(range: NSRange(location: lo, length: hi - lo + 1), text: out as String, selection: selection)
+    }
+
     // MARK: - Enter key
 
     /// What Enter does in a list, quote or table. Nil = a normal new line.
@@ -53,8 +92,12 @@ enum EditorCommands {
             markerLength = m.range.length
         }
         if let next, col >= markerLength {
-            // Enter on an empty item ends the list.
-            if ns.length == markerLength { return Edit(range: line, text: "", selection: cursor(line.location)) }
+            // Enter on an empty item ends the list. A nested empty item goes one level out first.
+            if ns.length == markerLength {
+                guard !indent.isEmpty else { return Edit(range: line, text: "", selection: cursor(line.location)) }
+                let out = String(s.dropFirst(s.hasPrefix("\t") ? 1 : min(4, indent.prefix { $0 == " " }.count)))
+                return Edit(range: line, text: out, selection: cursor(line.location + len(out)))
+            }
             var edit = Edit(range: sel, text: "\n" + next, selection: cursor(sel.location + 1 + len(next)))
             // The numbered items below go up by one. Only when they counted up by one before.
             // ponytail: stops at an empty line, and a deleted item does not renumber. Markdown shows the numbers in order anyway.

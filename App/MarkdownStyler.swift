@@ -129,6 +129,10 @@ final class MarkdownStyler {
     private var lineStarts: [Int] = [0]
     private var doc = StyledDoc()
     private var indentCache: [String: CGFloat] = [:]
+    private lazy var todoKern: CGFloat = {
+        let f: [NSAttributedString.Key: Any] = [.font: theme.font()]
+        return (" " as NSString).size(withAttributes: f).width - ("x" as NSString).size(withAttributes: f).width
+    }()
 
     init(theme: Theme = Theme()) { self.theme = theme }
 
@@ -351,7 +355,9 @@ final class MarkdownStyler {
                     // Todo: hide "- ", draw a box on top of "[ ]".
                     add(NSRange(location: r.location, length: box.location - r.location), Theme.hidden)
                     add(box, [.foregroundColor: UIColor.clear, .mdBullet: u[box.location + 1] == 32 ? "todo" : "done"])
-                    add(NSRange(location: NSMaxRange(box) - 1, length: 1), [.kern: 5])
+                    add(NSRange(location: NSMaxRange(box) - 1, length: 1), [.kern: 9])
+                    // "x" is wider than " ". Without this the text of a ticked item starts more to the right.
+                    if u[box.location + 1] != 32 { add(NSRange(location: box.location + 1, length: 1), [.kern: todoKern]) }
                     shown = NSRange(location: box.location, length: NSMaxRange(mk) - box.location)
                 } else if theme.livePreview, dot.location != NSNotFound {
                     add(dot, [.foregroundColor: UIColor.clear, .mdBullet: "dot"])
@@ -360,7 +366,7 @@ final class MarkdownStyler {
                 let indent = indentCache[prefix] ?? (prefix as NSString).size(withAttributes: [.font: theme.font()]).width
                 indentCache[prefix] = indent
                 let ps = NSMutableParagraphStyle()
-                ps.headIndent = indent + (shown.location == mk.location ? 0 : 5)
+                ps.headIndent = indent + (shown.location == mk.location ? 0 : 9)
                 add(r, [.paragraphStyle: ps])
             }
             for child in item.children { visit(child, ctx) }

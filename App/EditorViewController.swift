@@ -49,7 +49,7 @@ final class DecoratedFragment: NSTextLayoutFragment {
         if b.kind == "dot" {
             let dot = "•" as NSString, attrs: [NSAttributedString.Key: Any] = [.font: b.font, .foregroundColor: UIColor.label]
             dot.draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - b.font.lineHeight) / 2), withAttributes: attrs)
-        } else if let image = UIImage(systemName: b.kind == "done" ? "checkmark.square.fill" : "square", withConfiguration: UIImage.SymbolConfiguration(font: b.font)) {
+        } else if let image = UIImage(systemName: b.kind == "done" ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: b.font.pointSize * 1.15)) {
             let tint = (b.kind == "done" ? UIColor.systemBlue : .secondaryLabel).resolvedColor(with: .current)
             image.withTintColor(tint, renderingMode: .alwaysOriginal).draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - image.size.height) / 2))
         }
@@ -553,8 +553,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     @objc private func tappedText(_ g: UITapGestureRecognizer) {
         guard let box = todo(at: g.location(in: textView)) else { return }
-        let open = (textView.textStorage.string as NSString).character(at: box.location + 1) == 32
-        perform(Edit(range: NSRange(location: box.location + 1, length: 1), text: open ? "x" : " ", selection: textView.selectedRange))
+        perform(EditorCommands.toggleTodo(in: textView.textStorage.string as NSString, box: box, linked: Settings.linkedTodos, selection: textView.selectedRange))
     }
 
     /// The range of "[ ]" or "[x]" when the point is on a todo box.
