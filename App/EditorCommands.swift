@@ -273,6 +273,18 @@ enum EditorCommands {
         let out = t.markdown()
         return Edit(range: range, text: out.text, selection: cursor(range.location + out.ends[row][col]))
     }
+
+    /// Makes a selection smaller when it starts or ends with a hidden markdown mark (ticks, stars, "# ").
+    /// `markers` are in document order. A mark that is the whole selection stays.
+    static func trim(_ sel: NSRange, markers: [NSRange], in ns: NSString) -> NSRange {
+        var lo = sel.location, hi = NSMaxRange(sel), end = hi
+        while end > lo, [10, 13].contains(ns.character(at: end - 1)) { end -= 1 } // a triple tap can take the line end too
+        for m in markers {
+            if m.location == lo, NSMaxRange(m) < end { lo = NSMaxRange(m) }
+            if NSMaxRange(m) == end, m.location > lo { end = m.location; hi = end }
+        }
+        return NSRange(location: lo, length: hi - lo)
+    }
 }
 
 /// A table as rows of cells. Reads and writes the markdown text. Used by the raw table commands and by the table editor.

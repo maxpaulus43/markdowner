@@ -24,7 +24,7 @@ targets:
         MARKETING_VERSION: "1.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconDark
-        CURRENT_PROJECT_VERSION: "3"
+        CURRENT_PROJECT_VERSION: 4
     info:
       path: App/Info.plist
       properties:

@@ -75,6 +75,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private var dirty: (range: NSRange, delta: Int)?
     private var textSettings = Settings.textSignature
     private var previewURL: URL?
+    private var lastSelection = NSRange()
     private lazy var bar = KeyboardBar { [weak self] in self?.press($0) }
     private lazy var panel = KeyPanel { [weak self] in self?.press($0) }
     private lazy var settingsButton: UIBarButtonItem = {
@@ -182,7 +183,9 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             self.previewURL = url
             let viewer = QLPreviewController()
             viewer.dataSource = self
-            self.present(viewer, animated: true)
+            // In a navigation controller: alone, the viewer starts with a black background and no buttons.
+            viewer.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+            self.present(UINavigationController(rootViewController: viewer), animated: true)
         }
         clearOverlays()
         restyle()
@@ -448,6 +451,20 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
+        // A selection of whole paragraphs (triple tap) does not take the markdown marks at its two ends, for example the ticks of `code`.
+        // Not when the user made that selection larger by hand (`lastSelection`): then the marks are wanted.
+        let sel = textView.selectedRange, ns = textView.textStorage.string as NSString
+        if sel.length > 0, sel.length < ns.length, doc.textLength == ns.length {
+            let ends = { (r: NSRange) -> Int in var e = NSMaxRange(r); while e > r.location, [10, 13].contains(ns.character(at: e - 1)) { e -= 1 }; return e }
+            let lines = ns.lineRange(for: sel)
+            let trimmed = EditorCommands.trim(sel, markers: doc.spans.flatMap(\.markers), in: ns)
+            if sel.location == lines.location, ends(sel) == ends(lines), trimmed != sel, trimmed != lastSelection {
+                lastSelection = trimmed
+                textView.selectedRange = trimmed // this function runs again from here
+                return
+            }
+        }
+        lastSelection = sel
         updateReveal()
         if textView.inputView != nil { panel.table = inTable }
     }

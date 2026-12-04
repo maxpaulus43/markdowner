@@ -255,4 +255,11 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(TableModel(markdown: "| a |\n  |---|\n  | 1 |")?.rows, [["a"], ["1"]])
         XCTAssertEqual(TableModel(markdown: "| a |\n> |---|\n> | 1 |")?.rows, [["a"], ["1"]])
     }
+
+    func testSelectionDropsMarksAtItsEnds() {
+        let text = "`test like this`\n"
+        let doc = MarkdownStyler().style(text)
+        let got = EditorCommands.trim(NSRange(location: 0, length: 17), markers: doc.spans.flatMap(\.markers), in: text as NSString)
+        XCTAssertEqual((text as NSString).substring(with: got), "test like this")
+    }
 }

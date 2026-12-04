@@ -41,9 +41,12 @@ final class BlockHost {
             guard let s = sizes[block.key] else { return failed.contains(block.key) ? 44 : 120 }
             return s.height + 12
         case .code(let text, let language):
-            return ceil(codeText(block.key, text, language).boundingRect(with: CGSize(width: 100_000, height: 100_000), options: .usesLineFragmentOrigin, context: nil).height) + 32
+            let lines = codeText(block.key, text, language).string.utf16.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
+            return CGFloat(lines) * codeLineHeight + 32
         }
     }
+
+    private var codeLineHeight: CGFloat { ceil(styler.theme.font(mono: true).lineHeight) }
 
     private func codeText(_ key: String, _ text: String, _ language: String?) -> NSAttributedString {
         if let s = codes[key] { return s }
@@ -115,12 +118,9 @@ final class BlockHost {
             }
 
         case .code(let text, let language):
-            // ponytail: one label for the whole code block. A block with thousands of lines uses much memory. Draw only the visible lines if that happens.
             let s = codeText(block.key, text, language)
-            let label = UILabel()
-            label.numberOfLines = 0
-            label.attributedText = s
-            label.frame.size = s.boundingRect(with: CGSize(width: 100_000, height: 100_000), options: .usesLineFragmentOrigin, context: nil).integral.size
+            let w = ceil(s.boundingRect(with: CGSize(width: 100_000, height: 100_000), options: .usesLineFragmentOrigin, context: nil).width)
+            let label = CodeView(s, lineHeight: codeLineHeight, width: w, traits: traits)
             let box = UIView(frame: content)
             box.backgroundColor = styler.theme.codeBackground
             box.layer.cornerRadius = 8
@@ -129,7 +129,24 @@ final class BlockHost {
             sv.contentOffset.x = -12
             box.addSubview(sv)
             container.addSubview(box)
+            // Copy button: the code only, without the fence lines.
+            let icon = { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(scale: .small)) }
+            var cfg = UIButton.Configuration.plain()
+            cfg.image = icon("doc.on.doc")
+            cfg.baseForegroundColor = .secondaryLabel
+            cfg.background.backgroundColor = styler.theme.codeBackground
+            let copy = UIButton(configuration: cfg)
+            copy.frame = CGRect(x: box.bounds.width - 38, y: 0, width: 38, height: min(38, box.bounds.height))
+            let doCopy = { [weak copy] in
+                UIPasteboard.general.string = s.string
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                copy?.configuration?.image = icon("checkmark")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copy?.configuration?.image = icon("doc.on.doc") }
+            }
+            copy.addAction(UIAction { _ in doCopy() }, for: .touchUpInside)
+            box.addSubview(copy)
             container.accessibilityLabel = "Code. " + s.string
+            container.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Copy code") { _ in doCopy(); return true }]
         }
         container.isAccessibilityElement = true
         return container
@@ -208,15 +225,71 @@ final class BlockHost {
     }
 }
 
-private final class TapView: UIView {
+/// Draws code line by line, in tiles. One label fails for a large block: a layer larger than about 5000 points stays empty.
+private final class CodeView: UIView {
+    override class var layerClass: AnyClass { CATiledLayer.self }
+    private let lines: [NSAttributedString], lineHeight: CGFloat, traits: UITraitCollection
+
+    init(_ s: NSAttributedString, lineHeight: CGFloat, width: CGFloat, traits: UITraitCollection) {
+        var at = 0
+        lines = s.string.components(separatedBy: "\n").map { line in
+            let n = (line as NSString).length
+            defer { at += n + 1 }
+            return s.attributedSubstring(from: NSRange(location: at, length: n))
+        }
+        self.lineHeight = lineHeight
+        self.traits = traits
+        super.init(frame: CGRect(x: 0, y: 0, width: width, height: CGFloat(lines.count) * lineHeight))
+        isOpaque = false
+        (layer as? CATiledLayer)?.tileSize = CGSize(width: 512, height: 512)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Runs on background threads (tiles). The colors need the right light or dark state there.
+    override func draw(_ rect: CGRect) {
+        let lo = max(0, Int(rect.minY / lineHeight)), hi = min(lines.count, Int(ceil(rect.maxY / lineHeight)))
+        guard lo < hi else { return }
+        traits.performAsCurrent { for i in lo..<hi { lines[i].draw(at: CGPoint(x: 0, y: CGFloat(i) * lineHeight)) } }
+    }
+}
+
+private final class TapView: UIView, UIGestureRecognizerDelegate {
     var action: (() -> Void)?
     var longAction: (() -> Void)?
+    private var pressStart = CGPoint.zero
     override init(frame: CGRect) {
         super.init(frame: frame)
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
-        addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(long)))
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(long))
+        press.minimumPressDuration = 0.2
+        press.delegate = self
+        addGestureRecognizer(press)
     }
-    @objc private func long(_ g: UILongPressGestureRecognizer) { if g.state == .began { longAction?() } }
+    /// The scroll must still work while the finger is down. Taps and the text selection stop, as with each long press.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !(g is UILongPressGestureRecognizer) || longAction != nil }
+
+    /// Long press: after 0.2 s the view shrinks a little for 0.3 s, then the viewer opens. A lift or a move stops it.
+    @objc private func long(_ g: UILongPressGestureRecognizer) {
+        let release = { UIView.animate(withDuration: 0.2, delay: 0, options: .beginFromCurrentState) { self.transform = .identity; self.alpha = 1 } }
+        switch g.state {
+        case .began:
+            pressStart = g.location(in: nil)
+            UIView.animate(withDuration: 0.3, delay: 0, options: .curveEaseOut) {
+                self.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+                self.alpha = 0.7
+            } completion: { done in
+                guard done, g.state == .began || g.state == .changed else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                self.longAction?()
+                release()
+            }
+        case .changed:
+            let p = g.location(in: nil)
+            if hypot(p.x - pressStart.x, p.y - pressStart.y) > 10 { g.isEnabled = false; g.isEnabled = true } // a scroll, not a press
+        default: release()
+        }
+    }
     required init?(coder: NSCoder) { fatalError() }
     @objc private func tap() { action?() }
 }
