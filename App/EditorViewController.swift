@@ -20,6 +20,8 @@ final class DecoratedFragment: NSTextLayoutFragment {
     var decoration: Decoration?
     /// Character index in the paragraph, kind ("dot", "todo", "done") and font.
     var bullet: (index: Int, kind: String, font: UIFont)?
+    /// Inline formulas: character index in the paragraph and the picture.
+    var maths: [(index: Int, image: UIImage)] = []
     /// False while the cursor is in the rule and the user sees "---".
     var ruleVisible = true
 
@@ -42,6 +44,15 @@ final class DecoratedFragment: NSTextLayoutFragment {
         context.fill(rect)
         super.draw(at: point, in: context)
 
+        for m in maths {
+            guard let line = textLineFragments.first(where: { NSLocationInRange(m.index, $0.characterRange) }) else { continue }
+            let box = line.typographicBounds, baseline = point.y + box.minY + line.glyphOrigin.y
+            UIGraphicsPushContext(context)
+            m.image.withTintColor(UIColor.label.resolvedColor(with: .current), renderingMode: .alwaysOriginal)
+                .draw(at: CGPoint(x: point.x + box.minX + line.locationForCharacter(at: m.index).x,
+                                  y: baseline - m.image.size.height + (m.image.baselineOffsetFromBottom ?? 0)))
+            UIGraphicsPopContext()
+        }
         guard let b = bullet, let line = textLineFragments.first(where: { NSLocationInRange(b.index, $0.characterRange) }) else { return }
         let box = line.typographicBounds
         let left = point.x + box.minX + line.locationForCharacter(at: b.index).x
@@ -93,6 +104,44 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         return b
     }()
 
+    private lazy var shareButton: UIBarButtonItem = {
+        let b = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), menu: UIMenu(title: "Export", children: [
+            UIAction(title: "PDF", image: UIImage(systemName: "doc.richtext")) { [weak self] _ in self?.export("pdf") },
+            UIAction(title: "HTML", image: UIImage(systemName: "chevron.left.forwardslash.chevron.right")) { [weak self] _ in self?.export("html") },
+            UIAction(title: "Markdown", image: UIImage(systemName: "doc.plaintext")) { [weak self] _ in self?.export("md") }]))
+        b.accessibilityLabel = "Export"
+        return b
+    }()
+
+    /// Makes the file in the temporary folder, then shows Apple's share sheet (save to Files, print, send).
+    private func export(_ type: String, to folder: URL = FileManager.default.temporaryDirectory, share: Bool = true) {
+        let text = textView.text ?? "", url = folder.appendingPathComponent((title ?? "Note") + "." + type)
+        let finish = { [weak self] (data: Data?) in
+            self?.shareButton.isEnabled = true
+            guard let data, (try? data.write(to: url)) != nil else {
+                let alert = UIAlertController(title: "Export Failed", message: "The app could not make the \(type.uppercased()) file.", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self?.present(alert, animated: true)
+                return
+            }
+            if share { self?.share([url]) }
+        }
+        if type == "md" { return finish(Data(text.utf8)) }
+        shareButton.isEnabled = false // the work can take a second for a large note
+        Export.html(markdown: text, title: title ?? "Note", baseURL: file.url.deletingLastPathComponent()) { html in
+            guard let html, type == "pdf" else { return finish(html.map { Data($0.utf8) }) }
+            Export.pdf(html: html, done: finish)
+        }
+    }
+
+    /// Apple's share sheet. An iPad needs a place for the sheet to point at.
+    private func share(_ items: [Any]) {
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.maxX - 60, y: view.safeAreaInsets.top, width: 1, height: 1)
+        present(sheet, animated: true)
+    }
+
     init(url: URL) {
         file = NoteFile(url: url)
         super.init(nibName: nil, bundle: nil)
@@ -128,7 +177,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let close = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: UIAction { [weak self] _ in self?.close() })
         close.accessibilityLabel = "Notes"
         navigationItem.leftBarButtonItem = close
-        navigationItem.rightBarButtonItems = [settingsButton, tocButton]
+        navigationItem.rightBarButtonItems = [settingsButton, tocButton, shareButton]
 
         // Swipe from the left edge = back button.
         let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwipe))
@@ -173,7 +222,14 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             let result = Result { try self.file.load() }
             DispatchQueue.main.async {
                 switch result {
-                case .success(let text): self.loaded = true; self.applyReadOnly(); self.setText(text)
+                case .success(let text):
+                    self.loaded = true; self.applyReadOnly(); self.setText(text)
+                    #if DEBUG
+                    // For proof and tests: -exportPath /folder writes the HTML and the PDF there.
+                    if let path = UserDefaults.standard.string(forKey: "exportPath") {
+                        for type in ["html", "pdf"] { self.export(type, to: URL(fileURLWithPath: path), share: false) }
+                    }
+                    #endif
                 case .failure(let error): self.fail(error)
                 }
             }
@@ -193,9 +249,23 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         host.baseURL = file.url.deletingLastPathComponent()
         host.onTap = { [weak self] view in self?.tapped(overlay: view) }
         host.onResize = { [weak self] key in self?.blockResized(key) }
+        host.onMath = { [weak self] tex in
+            guard let self, self.doc.textLength == self.textView.textStorage.length else { return }
+            self.apply(self.doc.spans.filter { $0.math == tex }.map(\.reveal))
+            self.placeOverlays()
+            // Tables with this formula in a cell draw again. Not the table that is edited now: it draws again by itself.
+            let tables = self.doc.blocks.filter { if case .table(let m) = $0.kind { return m.rows.contains { $0.contains { $0.contains(tex) } } } else { return false } }
+            guard !tables.isEmpty else { return }
+            for (id, v) in self.overlays where (v is TableEditor && v !== TableEditor.active) || tables.contains(where: { id.hasPrefix($0.key + "#") }) {
+                v.removeFromSuperview()
+                self.overlays[id] = nil
+            }
+            self.apply(tables.map(\.range))
+            self.placeOverlays()
+        }
         host.onTableChange = { [weak self] in self?.tableChanged($0) }
         host.onTableLayout = { [weak self] in self?.tableLayoutChanged($0) }
-        host.onShare = { [weak self] in self?.present(UIActivityViewController(activityItems: $0, applicationActivities: nil), animated: true) }
+        host.onShare = { [weak self] in self?.share($0) }
         host.onDelete = { [weak self] view in
             guard let self, let block = self.block(of: view) else { return }
             // Whole lines: the indent before the block and the line end after it go too.
@@ -293,7 +363,9 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         for r in ranges {
             let clipped = NSIntersectionRange(r, all)
             guard clipped.length > 0 else { continue }
-            doc.apply(to: storage, in: clipped, theme: styler.theme, revealed: isRevealed, blockRevealed: isRevealed, blockHeight: { self.host.height(for: $0, width: width) })
+            doc.apply(to: storage, in: clipped, theme: styler.theme, revealed: isRevealed, blockRevealed: isRevealed,
+                      mathImage: { self.host.math($0, display: false) },
+                      blockHeight: { self.host.height(for: $0, width: width) })
         }
         storage.endEditing()
     }
@@ -431,7 +503,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
                 f.bullet = (r.location, kind, s.attribute(.font, at: r.location, effectiveRange: nil) as? UIFont ?? styler.theme.font())
                 stop.pointee = true
             }
-            if f.decoration != nil || f.bullet != nil { return f }
+            s.enumerateAttribute(.mdMath, in: NSRange(location: 0, length: s.length)) { value, r, _ in
+                if let image = value as? UIImage { f.maths.append((r.location, image)) }
+            }
+            if f.decoration != nil || f.bullet != nil || !f.maths.isEmpty { return f }
         }
         return NSTextLayoutFragment(textElement: textElement, range: textElement.elementRange)
     }
@@ -481,7 +556,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         if sel.length > 0, sel.length < ns.length, doc.textLength == ns.length {
             let ends = { (r: NSRange) -> Int in var e = NSMaxRange(r); while e > r.location, [10, 13].contains(ns.character(at: e - 1)) { e -= 1 }; return e }
             let lines = ns.lineRange(for: sel)
-            let trimmed = EditorCommands.trim(sel, markers: doc.spans.flatMap(\.markers), in: ns)
+            let trimmed = EditorCommands.trim(sel, markers: doc.spans.filter { $0.math == nil }.flatMap(\.markers), in: ns)
             if sel.location == lines.location, ends(sel) == ends(lines), trimmed != sel, trimmed != lastSelection {
                 lastSelection = trimmed
                 textView.selectedRange = trimmed // this function runs again from here
@@ -501,13 +576,13 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     func textViewDidBeginEditing(_ textView: UITextView) {
-        navigationItem.rightBarButtonItems = [doneButton, tocButton]
+        navigationItem.rightBarButtonItems = [doneButton, tocButton, shareButton]
         overlays.values.forEach { ($0 as? TableEditor)?.clearSelection() }
         updateReveal()
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
-        navigationItem.rightBarButtonItems = [settingsButton, tocButton]
+        navigationItem.rightBarButtonItems = [settingsButton, tocButton, shareButton]
         textView.inputView = nil // next time: letters first
         updateReveal()
     }
@@ -661,7 +736,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
                      menuAction("Copy Link", "doc.on.doc") { UIPasteboard.general.string = l.dest },
                      menuAction("Share", "square.and.arrow.up") { [weak self] in
                          let url = URL(string: l.dest).flatMap { $0.scheme == nil ? nil : $0 }
-                         self?.present(UIActivityViewController(activityItems: [url ?? l.dest as Any], applicationActivities: nil), animated: true)
+                         self?.share([url ?? l.dest as Any])
                      }]
         if !Settings.readOnly {
             items.append(menuAction("Edit Link", "pencil") { [weak self] in

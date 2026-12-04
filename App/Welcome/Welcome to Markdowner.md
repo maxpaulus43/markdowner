@@ -15,6 +15,8 @@ To get this note again: **Settings → Show Welcome Guide**.
 - [Tables](#tables)
 - [Pictures](#pictures)
 - [Diagrams](#diagrams)
+- [Math](#math)
+- [Export](#export)
 - [The keyboard bar](#the-keyboard-bar)
 - [Where your notes are](#where-your-notes-are)
 
@@ -147,6 +149,22 @@ graph TD
     D --> F[Keep the other version]
     D --> G[Keep both]
 ```
+
+## Math
+
+Text between two `$` signs is a formula (LaTeX). In a line of text: $E = mc^2$.
+
+A formula between `$$` lines, or a code block with the language `math`, gets its own line:
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+$$
+
+Put the cursor in a formula to change it. This works with no internet.
+
+## Export
+
+The share button at the top makes a PDF file, an HTML file or a Markdown file from the note. Then you can save it, print it or send it.
 
 ## The keyboard bar
 

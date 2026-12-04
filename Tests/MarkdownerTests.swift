@@ -73,6 +73,20 @@ final class StylerTests: XCTestCase {
         XCTAssertTrue(code.contains("A-->B"))
     }
 
+    func testMath() {
+        let s = "Cost $5 and $10. Real $a_1 + b$ and `$c$` and **$x^2$**.\n\n$$\n\\frac{1}{2}\n$$\n\n```math\nx\n```\n"
+        let d = style(s)
+        XCTAssertEqual(d.spans.compactMap(\.math), ["a_1 + b", "x^2"])
+        // The whole formula hides, and the _ in it is not an italic mark.
+        XCTAssertTrue(markers(s).contains("$a_1 + b$"))
+        XCTAssertFalse(markers(s).contains("_"))
+        XCTAssertTrue(markers(s).contains("**"))
+        let tex = d.blocks.compactMap { b -> String? in if case .math(let t) = b.kind { return t } else { return nil } }
+        XCTAssertEqual(tex.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }, ["\\frac{1}{2}", "x"])
+        // A table cell keeps the formula text.
+        XCTAssertEqual(MarkdownStyler().render("a $x$ **b**").string, "a $x$ b")
+    }
+
     /// The fast path for typing must give the same result as a full restyle.
     func testIncrementalUpdateMatchesFullStyle() {
         func dump(_ d: StyledDoc) -> [String] {

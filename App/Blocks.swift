@@ -7,6 +7,8 @@ import ImageIO
 final class BlockHost {
     var baseURL: URL?
     var onResize: ((String) -> Void)?
+    /// The picture of an inline formula is ready. Gets the LaTeX source.
+    var onMath: ((String) -> Void)?
     var onTap: ((UIView) -> Void)?
     /// "View" in the long press menu of a picture or diagram. Gets a file to show in Apple's viewer.
     var onPreview: ((URL) -> Void)?
@@ -27,7 +29,24 @@ final class BlockHost {
     private var loading = Set<String>()
     private let images = NSCache<NSString, UIImage>()
 
-    init(styler: MarkdownStyler) { self.styler = styler }
+    init(styler: MarkdownStyler) {
+        self.styler = styler
+        styler.mathImage = { [weak self] in self?.math($0, display: false) }
+    }
+
+    /// The picture of a formula, or nil while MathJax draws it (then `onResize` or `onMath` runs). Black; draw it with the text color.
+    func math(_ tex: String, display: Bool) -> UIImage? {
+        let key = (display ? "math:" : "$:") + tex
+        if let image = images.object(forKey: key as NSString) { return image }
+        guard !failed.contains(key), loading.insert(key).inserted else { return nil }
+        Mermaid.shared.renderMath(tex, display: display, size: styler.theme.size) { [weak self] image in
+            guard let self else { return }
+            self.loading.remove(key)
+            if let image { self.images.setObject(image, forKey: key as NSString); self.sizes[key] = image.size } else { self.failed.insert(key) }
+            if display { self.onResize?(key) } else { self.tables.removeAll(); self.onMath?(tex) }
+        }
+        return nil
+    }
 
     func height(for block: Block, width: CGFloat) -> CGFloat {
         switch block.kind {
@@ -41,6 +60,9 @@ final class BlockHost {
             return s.height * min(1, width / s.width) + 12
         case .mermaid:
             guard let s = sizes[block.key] else { return failed.contains(block.key) ? 44 : 120 }
+            return s.height + 12
+        case .math:
+            guard let s = sizes[block.key] else { return 44 }
             return s.height + 12
         case .code(let text, let language):
             let lines = codeText(block.key, text, language).string.utf16.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
@@ -126,6 +148,19 @@ final class BlockHost {
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("Diagram.png")
                 return (try? image()?.pngData()?.write(to: url)) != nil ? url : nil
             }, image: image)
+
+        case .math(let tex):
+            if let image = math(tex, display: true) {
+                let iv = UIImageView(image: image.withRenderingMode(.alwaysTemplate))
+                iv.tintColor = styler.theme.text
+                let scroll = scroller(iv, frame: content)
+                iv.frame.origin.x = max(0, (width - image.size.width) / 2) // in the middle, as on GitHub
+                container.addSubview(scroll)
+            } else {
+                container.addSubview(placeholder(failed.contains(block.key) ? "Formula has an error. Tap to edit." : "Drawing formula…", frame: content))
+            }
+            container.accessibilityLabel = "Formula. " + tex
+            container.menu = { [menuAction("Copy LaTeX", "doc.on.doc") { UIPasteboard.general.string = tex }] + delete("Delete Formula") }
 
         case .code(let text, let language):
             let s = codeText(block.key, text, language)
@@ -399,7 +434,7 @@ final class Mermaid: NSObject, WKNavigationDelegate {
     private let web: WKWebView
     private var ready = false
     private var busy = false
-    private var queue: [(js: String, args: [String: Any], done: (UIImage?) -> Void)] = []
+    private var queue: [(js: String, args: [String: Any], done: (UIImage?) -> Void, raw: ((Any?) -> Void)?)] = []
 
     private override init() {
         web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
@@ -422,13 +457,14 @@ final class Mermaid: NSObject, WKNavigationDelegate {
         let js = """
         mermaid.initialize({startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default'});
         const out = document.getElementById('out');
+        out.style.cssText = '';
         const {svg} = await mermaid.render('g' + Date.now(), src);
         out.innerHTML = svg;
         const el = out.firstElementChild, vb = el.viewBox.baseVal;
         el.setAttribute('width', vb.width); el.setAttribute('height', vb.height); el.style.maxWidth = 'none';
         return [Math.ceil(vb.width) + 8, Math.ceil(vb.height) + 8];
         """
-        queue.append((js, ["src": source, "dark": dark], done))
+        queue.append((js, ["src": source, "dark": dark], done, nil))
         next()
     }
 
@@ -440,10 +476,43 @@ final class Mermaid: NSObject, WKNavigationDelegate {
         await img.decode();
         const w = img.naturalWidth || 300, h = img.naturalHeight || 150;
         img.width = w; img.height = h; img.style.display = 'block';
+        document.getElementById('out').style.cssText = '';
         document.getElementById('out').replaceChildren(img);
         return [w + 8, h + 8];
         """
-        queue.append((js, ["b64": data.base64EncodedString()], done))
+        queue.append((js, ["b64": data.base64EncodedString()], done, nil))
+        next()
+    }
+
+    /// Loads MathJax the first time a formula needs it (2 MB of script).
+    static let loadMath = """
+        if (!window.mathReady) window.mathReady = new Promise((ok, bad) => {
+            window.MathJax = {svg: {fontCache: 'none'}, startup: {typeset: false, ready() { MathJax.startup.defaultReady(); MathJax.startup.promise.then(ok); }}};
+            const s = document.createElement('script'); s.src = 'mathjax-tex-svg.js'; s.onerror = bad; document.head.appendChild(s);
+        });
+        await window.mathReady;
+
+        """
+
+    /// LaTeX to a black picture at the text size. The picture knows its baseline (`baselineOffsetFromBottom`).
+    func renderMath(_ tex: String, display: Bool, size: CGFloat, done: @escaping (UIImage?) -> Void) {
+        let js = Mermaid.loadMath + """
+        const out = document.getElementById('out');
+        out.style.cssText = 'padding:1px;color:#000;font-size:' + size + 'px';
+        const svg = MathJax.tex2svg(src, {display: display}).querySelector('svg');
+        out.replaceChildren(svg);
+        const depth = -parseFloat(svg.style.verticalAlign || '0');
+        svg.style.display = 'block';
+        const r = svg.getBoundingClientRect(), ex = r.height / parseFloat(svg.getAttribute('height'));
+        return [Math.ceil(r.width) + 2, Math.ceil(r.height) + 2, depth * ex + 1 + Math.ceil(r.height) - r.height];
+        """
+        queue.append((js, ["src": tex, "display": display, "size": Double(size)], done, nil))
+        next()
+    }
+
+    /// Runs script in the hidden page and gives its result back. For the export.
+    func run(_ js: String, _ args: [String: Any], done: @escaping (Any?) -> Void) {
+        queue.append((js, args, { _ in }, done))
         next()
     }
 
@@ -467,7 +536,12 @@ final class Mermaid: NSObject, WKNavigationDelegate {
             self?.next()
         }
         web.callAsyncJavaScript(job.js, arguments: job.args, in: nil, in: .page) { [weak self] result in
-            guard let self, case .success(let value) = result, let wh = value as? [Double], wh.count == 2, wh[0] > 0, wh[1] > 0 else { return finish(nil) }
+            if let raw = job.raw {
+                if case .failure(let error) = result { NSLog("Export script failed: %@", "\(error)") }
+                raw(try? result.get())
+                return finish(nil)
+            }
+            guard let self, case .success(let value) = result, let wh = value as? [Double], wh.count >= 2, wh[0] > 0, wh[1] > 0 else { return finish(nil) }
             // PDF capture, not a view snapshot: it does not depend on the web view's size or position.
             let config = WKPDFConfiguration()
             config.rect = CGRect(x: 0, y: 0, width: wh[0], height: wh[1])
@@ -475,11 +549,12 @@ final class Mermaid: NSObject, WKNavigationDelegate {
                 guard case .success(let data) = result, let provider = CGDataProvider(data: data as CFData),
                       let page = CGPDFDocument(provider)?.page(at: 1) else { return finish(nil) }
                 let box = page.getBoxRect(.mediaBox)
-                finish(UIGraphicsImageRenderer(size: box.size).image { ctx in
+                let image = UIGraphicsImageRenderer(size: box.size).image { ctx in
                     ctx.cgContext.translateBy(x: 0, y: box.height)
                     ctx.cgContext.scaleBy(x: 1, y: -1)
                     ctx.cgContext.drawPDFPage(page)
-                })
+                }
+                finish(wh.count > 2 ? image.withBaselineOffset(fromBottom: wh[2]) : image)
             }
         }
     }

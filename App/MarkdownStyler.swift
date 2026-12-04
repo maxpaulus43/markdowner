@@ -6,6 +6,8 @@ import Markdown
 
 extension NSAttributedString.Key {
     static let mdDecoration = NSAttributedString.Key("mdDecoration")
+    /// On the first character of a hidden inline formula: its picture (`UIImage`).
+    static let mdMath = NSAttributedString.Key("mdMath")
     static let mdLink = NSAttributedString.Key("mdLink")
     /// "dot", "todo" or "done". The layout fragment draws a bullet or a box on top of this character.
     static let mdBullet = NSAttributedString.Key("mdBullet")
@@ -46,12 +48,14 @@ struct Theme {
     static let hidden: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 0.1), .foregroundColor: UIColor.clear]
 }
 
-struct Span { let reveal: NSRange; let markers: [NSRange] }
+/// `math`: the LaTeX source of an inline formula. Its marker is the whole `$...$` text; a picture takes its place.
+struct Span { let reveal: NSRange; let markers: [NSRange]; var math: String? = nil }
 
 enum BlockKind {
     case table(TableModel)
     case image(source: String, alt: String)
     case mermaid(String)
+    case math(String)
     case code(text: String, language: String?)
 }
 
@@ -72,7 +76,7 @@ struct StyledDoc {
     mutating func shift(by n: Int) {
         func m(_ r: NSRange) -> NSRange { NSRange(location: r.location + n, length: r.length) }
         ops = ops.map { (m($0.range), $0.attrs) }
-        spans = spans.map { Span(reveal: m($0.reveal), markers: $0.markers.map(m)) }
+        spans = spans.map { Span(reveal: m($0.reveal), markers: $0.markers.map(m), math: $0.math) }
         blocks = blocks.map { Block(range: m($0.range), kind: $0.kind, key: $0.key) }
         headings = headings.map { HeadingInfo(level: $0.level, title: $0.title, location: $0.location + n) }
         topLevel = topLevel.map(m)
@@ -99,17 +103,33 @@ struct StyledDoc {
 
     /// Re-applies all attributes inside `range`. `revealed` says if the cursor is in a span or block.
     func apply(to storage: NSMutableAttributedString, in range: NSRange, theme: Theme,
-               revealed: (NSRange) -> Bool, blockRevealed: ((Block) -> Bool)? = nil, blockHeight: (Block) -> CGFloat) {
+               revealed: (NSRange) -> Bool, blockRevealed: ((Block) -> Bool)? = nil,
+               mathImage: ((String) -> UIImage?)? = nil, blockHeight: (Block) -> CGFloat) {
         storage.setAttributes(theme.base, range: range)
         for op in ops {
             let r = NSIntersectionRange(op.range, range)
             if r.length > 0 { storage.addAttributes(op.attrs, range: r) }
         }
         for span in spans where NSIntersectionRange(span.reveal, range).length > 0 && !revealed(span.reveal) {
+            // A formula with no picture yet stays raw text.
+            let image = span.math.flatMap { mathImage?($0) }
+            if span.math != nil && image == nil { continue }
             for m in span.markers {
                 let r = NSIntersectionRange(m, range)
                 if r.length > 0 { storage.addAttributes(Theme.hidden, range: r) }
             }
+            guard let image, NSLocationInRange(span.reveal.location, range) else { continue }
+            // The first "$" makes the room: its kern is the width of the picture. `DecoratedFragment` draws the picture there.
+            var attrs: [NSAttributedString.Key: Any] = [.mdMath: image, .kern: image.size.width]
+            let f = theme.font(), depth = image.baselineOffsetFromBottom ?? 0
+            let k = max((image.size.height - depth) / f.ascender, depth / -f.descender)
+            if k > 1 {
+                // A tall formula: a larger (invisible) "$" makes the line taller.
+                let big = theme.font(size: theme.size * k)
+                attrs[.font] = big
+                attrs[.kern] = image.size.width - ("$" as NSString).size(withAttributes: [.font: big]).width
+            }
+            storage.addAttributes(attrs, range: NSRange(location: span.reveal.location, length: 1))
         }
         let ns = storage.string as NSString
         for block in blocks where NSIntersectionRange(block.range, range).length > 0 && NSMaxRange(block.range) <= ns.length && !(blockRevealed?(block) ?? revealed(block.range)) {
@@ -139,6 +159,12 @@ final class MarkdownStyler {
         let f: [NSAttributedString.Key: Any] = [.font: theme.font()]
         return (" " as NSString).size(withAttributes: f).width - ("x" as NSString).size(withAttributes: f).width
     }()
+
+    /// `$x^2$`: no space inside the two `$`, no digit after the last one (so "$5 and $10" is not a formula).
+    static let inlineMath = "(?<![\\\\$\\w])\\$(?!\\s)([^$`\\n]+?)(?<!\\s)\\$(?![\\d$])"
+
+    /// Pictures for the formulas in `render` (table cells). Nil: the formula text stays.
+    var mathImage: ((String) -> UIImage?)?
 
     init(theme: Theme = Theme()) { self.theme = theme }
 
@@ -198,8 +224,21 @@ final class MarkdownStyler {
         let d = style(source)
         let out = NSMutableAttributedString(string: source)
         d.apply(to: out, in: NSRange(location: 0, length: out.length), theme: theme, revealed: { _ in true }, blockHeight: { _ in 0 })
-        for m in d.spans.flatMap(\.markers).sorted(by: { $0.location > $1.location }) where NSMaxRange(m) <= out.length {
-            out.deleteCharacters(in: m)
+        // From the end to the start: marks go away, a formula with a picture becomes that picture.
+        var edits: [(range: NSRange, with: NSAttributedString?)] = []
+        for span in d.spans {
+            guard let tex = span.math else { edits += span.markers.map { ($0, nil) }; continue }
+            guard let image = mathImage?(tex) else { continue } // no picture yet: the formula text stays
+            let a = NSTextAttachment()
+            a.image = image.withTintColor(theme.text, renderingMode: .alwaysOriginal)
+            a.bounds = CGRect(x: 0, y: -(image.baselineOffsetFromBottom ?? 0), width: image.size.width, height: image.size.height)
+            // The invisible character after the picture has the text font: the line keeps the height and baseline of a text line.
+            let s = NSMutableAttributedString(attachment: a)
+            s.append(NSAttributedString(string: "\u{200B}", attributes: theme.base))
+            edits.append((span.reveal, s))
+        }
+        for e in edits.sorted(by: { $0.range.location > $1.range.location }) where NSMaxRange(e.range) <= out.length {
+            if let s = e.with { out.replaceCharacters(in: e.range, with: s) } else { out.deleteCharacters(in: e.range) }
         }
         return out
     }
@@ -294,8 +333,25 @@ final class MarkdownStyler {
             let linked = (only as? Markdown.Link).flatMap { $0.childCount == 1 ? $0.child(at: 0) as? Image : nil }
             if let img = only as? Image ?? linked, let r = range(p) {
                 doc.blocks.append(Block(range: r, kind: .image(source: img.source ?? "", alt: img.plainText), key: "image:" + (img.source ?? "")))
+            } else if let r = range(p), let m = match("^\\s*\\$\\$([\\s\\S]+?)\\$\\$\\s*$", in: r) {
+                // A paragraph that is one $$...$$ formula.
+                add(r, [.font: theme.font(size: ctx.size, mono: true), .foregroundColor: theme.marker])
+                doc.blocks.append(Block(range: r, kind: .math(string(m.range(at: 1))), key: "math:" + string(m.range(at: 1))))
             } else {
+                let before = doc.spans.count
                 inlines(p, ctx)
+                guard let r = range(p) else { break }
+                // Inline formulas: $...$. Not in inline code. Same pattern as in `Export`.
+                let codes = p.children.compactMap { $0 is InlineCode ? range($0) : nil }
+                var at = r
+                while let m = match(MarkdownStyler.inlineMath, in: at) {
+                    at = NSRange(location: NSMaxRange(m.range), length: NSMaxRange(r) - NSMaxRange(m.range))
+                    if codes.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) { continue }
+                    // Markdown marks inside a formula are not marks.
+                    doc.spans = doc.spans[..<before] + doc.spans[before...].filter { NSUnionRange($0.reveal, m.range) != m.range }
+                    add(m.range, [.font: theme.font(size: ctx.size, mono: true), .foregroundColor: theme.marker])
+                    doc.spans.append(Span(reveal: m.range, markers: [m.range], math: string(m.range(at: 1))))
+                }
             }
 
         case let q as BlockQuote:
@@ -321,6 +377,11 @@ final class MarkdownStyler {
             guard let r = range(code) else { break }
             if code.language?.lowercased() == "mermaid" {
                 doc.blocks.append(Block(range: r, kind: .mermaid(code.code), key: "mermaid:" + code.code))
+                break
+            }
+            if code.language?.lowercased() == "math" {
+                add(r, [.font: theme.font(size: ctx.size, mono: true), .foregroundColor: theme.marker])
+                doc.blocks.append(Block(range: r, kind: .math(code.code), key: "math:" + code.code))
                 break
             }
             // Reading: an overlay view that scrolls sideways. Cursor inside: raw text with the same colors.
