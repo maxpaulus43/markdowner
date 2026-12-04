@@ -128,7 +128,7 @@ To make a new table, use the **Table** button in the command panel.
 
 ## Pictures
 
-`![text](file.png)` shows a picture that is next to the note. An address from the internet works too. Hold a picture to open it large.
+`![text](file.png)` shows a picture that is next to the note. An address from the internet works too. Hold a picture for a menu: view it large, copy, share, delete. A table cell, a code block, a diagram and a link have a menu too.
 
 ![A sample picture](welcome-picture.svg)
 

@@ -8,12 +8,14 @@ final class BlockHost {
     var baseURL: URL?
     var onResize: ((String) -> Void)?
     var onTap: ((UIView) -> Void)?
-    /// Long press on a picture or diagram. Gets a file to show in Apple's viewer.
+    /// "View" in the long press menu of a picture or diagram. Gets a file to show in Apple's viewer.
     var onPreview: ((URL) -> Void)?
-    /// Table editor events: the table text changed / its height or active cell changed / delete the table.
+    /// "Share" and "Delete" in the long press menus. Delete gets the block view.
+    var onShare: (([Any]) -> Void)?
+    var onDelete: ((UIView) -> Void)?
+    /// Table editor events: the table text changed / its height or active cell changed.
     var onTableChange: ((TableEditor) -> Void)?
     var onTableLayout: ((TableEditor) -> Void)?
-    var onTableDelete: ((TableEditor) -> Void)?
     var richTables: Bool { styler.theme.richTables }
 
     private let styler: MarkdownStyler
@@ -63,19 +65,24 @@ final class BlockHost {
             let editor = TableEditor(model: data, styler: styler, frame: CGRect(x: 0, y: 0, width: width, height: h))
             editor.onChange = { [weak self] in self?.onTableChange?($0) }
             editor.onLayout = { [weak self] in self?.onTableLayout?($0) }
-            editor.onDelete = { [weak self] in self?.onTableDelete?($0) }
+            editor.onDelete = { [weak self] in self?.onDelete?($0) }
             return editor
         }
         let container = TapView(frame: CGRect(x: 0, y: 0, width: width, height: h))
         container.action = { [weak self, weak container] in if let container { self?.onTap?(container) } }
         let content = CGRect(x: 0, y: 6, width: width, height: h - 12)
         let dark = traits.userInterfaceStyle == .dark
+        // The last item of each long press menu. Not in read only.
+        let delete = { [weak self, weak container] (title: String) -> [UIMenuElement] in
+            Settings.readOnly ? [] : [menuAction(title, "trash", delete: true) { if let container { self?.onDelete?(container) } }]
+        }
 
         switch block.kind {
         case .table(let data):
             let table = TableView(layout: tableLayout(block.key, data))
             container.addSubview(scroller(table, frame: content))
             container.accessibilityLabel = "Table. " + data.rows[0].joined(separator: ", ")
+            container.menu = { [menuAction("Copy Table", "doc.on.doc") { UIPasteboard.general.string = data.markdown().text }] + delete("Delete Table") }
 
         case .image(let source, let alt):
             if let image = images.object(forKey: block.key as NSString), let s = sizes[block.key] {
@@ -91,7 +98,10 @@ final class BlockHost {
                 loadImage(key: block.key, source: source, maxPixel: max(width, 320) * traits.displayScale, scale: traits.displayScale)
             }
             container.accessibilityLabel = "Image. " + alt
-            container.longAction = { [weak self] in if let url = self?.files[block.key] { self?.onPreview?(url) } }
+            pictureMenu(container, source: false, file: { [weak self] in self?.files[block.key] }) { [weak self] in
+                // The whole picture when iOS can read the file. If not (SVG), the small one on screen.
+                (self?.files[block.key]).flatMap { UIImage(contentsOfFile: $0.path) } ?? self?.images.object(forKey: block.key as NSString)
+            }
 
         case .mermaid(let source):
             let cacheKey = block.key + (dark ? "#dark" : "#light")
@@ -111,11 +121,11 @@ final class BlockHost {
                 }
             }
             container.accessibilityLabel = "Diagram"
-            container.longAction = { [weak self] in
-                guard let self, let png = self.images.object(forKey: cacheKey as NSString)?.pngData() else { return }
+            let image = { [weak self] in self?.images.object(forKey: cacheKey as NSString) }
+            pictureMenu(container, source: true, file: {
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("Diagram.png")
-                if (try? png.write(to: url)) != nil { self.onPreview?(url) }
-            }
+                return (try? image()?.pngData()?.write(to: url)) != nil ? url : nil
+            }, image: image)
 
         case .code(let text, let language):
             let s = codeText(block.key, text, language)
@@ -147,9 +157,29 @@ final class BlockHost {
             box.addSubview(copy)
             container.accessibilityLabel = "Code. " + s.string
             container.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Copy code") { _ in doCopy(); return true }]
+            container.menu = {
+                [menuAction("Copy Code", "doc.on.doc") { doCopy() },
+                 menuAction("Copy as Markdown", "chevron.left.forwardslash.chevron.right") { UIPasteboard.general.string = "```\(language ?? "")\n\(s.string)\n```" }]
+                + delete("Delete Code Block")
+            }
         }
         container.isAccessibilityElement = true
         return container
+    }
+
+    /// Long press menu of a picture or a diagram. `file` gives the file for the viewer and for Share. `source` adds "Edit Source".
+    private func pictureMenu(_ container: TapView, source: Bool, file: @escaping () -> URL?, image: @escaping () -> UIImage?) {
+        container.menu = { [weak self, weak container] in
+            var items: [UIMenuElement] = []
+            if let url = file() {
+                items = [menuAction("View", "eye") { self?.onPreview?(url) },
+                         menuAction("Copy Picture", "doc.on.doc") { UIPasteboard.general.image = image() },
+                         menuAction("Share", "square.and.arrow.up") { self?.onShare?([url]) }]
+            }
+            guard !Settings.readOnly else { return items }
+            if source { items.append(menuAction("Edit Source", "pencil") { container?.action?() }) }
+            return items + [menuAction("Delete", "trash", delete: true) { if let container { self?.onDelete?(container) } }]
+        }
     }
 
     private func tableLayout(_ key: String, _ data: TableModel) -> TableView.Layout {
@@ -253,42 +283,31 @@ private final class CodeView: UIView {
     }
 }
 
-private final class TapView: UIView, UIGestureRecognizerDelegate {
+/// One item of a long press menu.
+func menuAction(_ title: String, _ symbol: String, delete: Bool = false, _ run: @escaping () -> Void) -> UIAction {
+    UIAction(title: title, image: UIImage(systemName: symbol), attributes: delete ? .destructive : []) { _ in run() }
+}
+
+/// The part `rect` of `view` as the thing that a long press menu lifts. The view itself stays as it is.
+func menuPreview(of view: UIView, rect: CGRect) -> UITargetedPreview? {
+    guard let picture = view.resizableSnapshotView(from: rect, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
+    let p = UIPreviewParameters()
+    p.backgroundColor = .systemBackground
+    return UITargetedPreview(view: picture, parameters: p, target: UIPreviewTarget(container: view, center: CGPoint(x: rect.midX, y: rect.midY)))
+}
+
+/// A block view. A tap shows its markdown. A long press opens `menu` (Apple's context menu).
+private final class TapView: UIView, UIContextMenuInteractionDelegate {
     var action: (() -> Void)?
-    var longAction: (() -> Void)?
-    private var pressStart = CGPoint.zero
+    var menu: (() -> [UIMenuElement])?
     override init(frame: CGRect) {
         super.init(frame: frame)
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
-        let press = UILongPressGestureRecognizer(target: self, action: #selector(long))
-        press.minimumPressDuration = 0.2
-        press.delegate = self
-        addGestureRecognizer(press)
+        addInteraction(UIContextMenuInteraction(delegate: self))
     }
-    /// The scroll must still work while the finger is down. Taps and the text selection stop, as with each long press.
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
-    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !(g is UILongPressGestureRecognizer) || longAction != nil }
-
-    /// Long press: after 0.2 s the view shrinks a little for 0.3 s, then the viewer opens. A lift or a move stops it.
-    @objc private func long(_ g: UILongPressGestureRecognizer) {
-        let release = { UIView.animate(withDuration: 0.2, delay: 0, options: .beginFromCurrentState) { self.transform = .identity; self.alpha = 1 } }
-        switch g.state {
-        case .began:
-            pressStart = g.location(in: nil)
-            UIView.animate(withDuration: 0.3, delay: 0, options: .curveEaseOut) {
-                self.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
-                self.alpha = 0.7
-            } completion: { done in
-                guard done, g.state == .began || g.state == .changed else { return }
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                self.longAction?()
-                release()
-            }
-        case .changed:
-            let p = g.location(in: nil)
-            if hypot(p.x - pressStart.x, p.y - pressStart.y) > 10 { g.isEnabled = false; g.isEnabled = true } // a scroll, not a press
-        default: release()
-        }
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let items = menu?(), !items.isEmpty else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc private func tap() { action?() }

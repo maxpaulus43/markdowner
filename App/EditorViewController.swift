@@ -58,7 +58,7 @@ final class DecoratedFragment: NSTextLayoutFragment {
 }
 
 final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLayoutManagerDelegate, NSTextStorageDelegate,
-                                  UIGestureRecognizerDelegate, QLPreviewControllerDataSource {
+                                  UIGestureRecognizerDelegate, QLPreviewControllerDataSource, UIContextMenuInteractionDelegate {
     private let file: NoteFile
     private let io = DispatchQueue(label: "note.io")
     private let textView = MDTextView(usingTextLayoutManager: true)
@@ -75,6 +75,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private var dirty: (range: NSRange, delta: Int)?
     private var textSettings = Settings.textSignature
     private var previewURL: URL?
+    /// The link of the long press menu.
+    private var menuLink = NSRange()
     private var lastSelection = NSRange()
     private lazy var bar = KeyboardBar { [weak self] in self?.press($0) }
     private lazy var panel = KeyPanel { [weak self] in self?.press($0) }
@@ -117,6 +119,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let tap = UITapGestureRecognizer(target: self, action: #selector(tappedText))
         tap.delegate = self
         textView.addGestureRecognizer(tap)
+        textView.addInteraction(UIContextMenuInteraction(delegate: self)) // long press on a link
         textView.inputAccessoryView = bar
 
         textView.delegate = self
@@ -172,9 +175,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         host.onResize = { [weak self] key in self?.blockResized(key) }
         host.onTableChange = { [weak self] in self?.tableChanged($0) }
         host.onTableLayout = { [weak self] in self?.tableLayoutChanged($0) }
-        host.onTableDelete = { [weak self] editor in
-            guard let self, let block = self.block(of: editor) else { return }
-            // Whole lines: the indent before the table and the line end after it go too.
+        host.onShare = { [weak self] in self?.present(UIActivityViewController(activityItems: $0, applicationActivities: nil), animated: true) }
+        host.onDelete = { [weak self] view in
+            guard let self, let block = self.block(of: view) else { return }
+            // Whole lines: the indent before the block and the line end after it go too.
             let lines = (self.textView.textStorage.string as NSString).lineRange(for: block.range)
             self.perform(Edit(range: lines, text: "", selection: NSRange(location: lines.location, length: 0)))
         }
@@ -354,8 +358,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     // MARK: - Table editor
 
-    private func block(of editor: TableEditor) -> Block? {
-        guard let id = overlays.first(where: { $0.value === editor })?.key, let i = overlayBlock[id], i < doc.blocks.count,
+    private func block(of view: UIView) -> Block? {
+        guard let id = overlays.first(where: { $0.value === view })?.key, let i = overlayBlock[id], i < doc.blocks.count,
               doc.textLength == textView.textStorage.length else { return nil }
         return doc.blocks[i]
     }
@@ -540,13 +544,14 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private func perform(_ edit: Edit?) {
         guard let edit, let a = textView.position(from: textView.beginningOfDocument, offset: edit.range.location),
               let b = textView.position(from: a, offset: edit.range.length), let r = textView.textRange(from: a, to: b) else { return }
-        let before = textView.textStorage.length
+        let want = (textView.textStorage.string as NSString).replacingCharacters(in: edit.range, with: edit.text)
         textView.replace(r, withText: edit.text)
-        // iOS sometimes changes "---" to a long dash inside `replace`, also with smart dashes off. Then write the exact text again.
-        // ponytail: this drops the undo history in that case. Do the edit on the text storage with our own undo if that hurts.
-        let got = NSRange(location: edit.range.location, length: textView.textStorage.length - before + edit.range.length)
-        if got.length < 0 || (textView.textStorage.string as NSString).substring(with: got) != edit.text {
-            textView.textStorage.replaceCharacters(in: NSRange(location: got.location, length: max(got.length, 0)), with: edit.text)
+        // iOS sometimes changes "---" to a long dash and quotes to curly quotes inside `replace`, also with smart dashes off,
+        // and also in text outside the range (seen after the keyboard was up one time). Then write the exact text again.
+        // ponytail: this drops the undo history and restyles the full note in that case. Do the edit on the text storage with our own undo if that hurts.
+        if !(textView.textStorage.string as NSString).isEqual(to: want) {
+            NSLog("MDFILE iOS changed text in replace. The exact text is written again.")
+            textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: textView.textStorage.length), with: want)
             textView.undoManager?.removeAllActions()
         }
         textView.selectedRange = edit.selection
@@ -602,16 +607,50 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     // MARK: - Links and contents
 
-    private func link(at point: CGPoint) -> String? {
+    private func link(at point: CGPoint) -> String? { linkRange(at: point)?.dest }
+
+    private func linkRange(at point: CGPoint) -> (dest: String, range: NSRange)? {
         guard let pos = textView.closestPosition(to: point) else { return nil }
         let caret = textView.caretRect(for: pos)
         guard abs(caret.midY - point.y) < caret.height, abs(caret.minX - point.x) < 24 else { return nil }
         let i = textView.offset(from: textView.beginningOfDocument, to: pos)
         let storage = textView.textStorage
         for j in [i, i - 1] where j >= 0 && j < storage.length {
-            if let dest = storage.attribute(.mdLink, at: j, effectiveRange: nil) as? String, !dest.isEmpty { return dest }
+            var r = NSRange()
+            if let dest = storage.attribute(.mdLink, at: j, longestEffectiveRange: &r, in: NSRange(location: 0, length: storage.length)) as? String, !dest.isEmpty { return (dest, r) }
         }
         return nil
+    }
+
+    /// Long press on a link while no keyboard is up. With the keyboard up, a long press moves the cursor.
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard !textView.isFirstResponder, let l = linkRange(at: location) else { return nil }
+        menuLink = l.range
+        var items = [menuAction("Open", "arrow.up.forward.square") { [weak self] in self?.open(l.dest) },
+                     menuAction("Copy Link", "doc.on.doc") { UIPasteboard.general.string = l.dest },
+                     menuAction("Share", "square.and.arrow.up") { [weak self] in
+                         let url = URL(string: l.dest).flatMap { $0.scheme == nil ? nil : $0 }
+                         self?.present(UIActivityViewController(activityItems: [url ?? l.dest as Any], applicationActivities: nil), animated: true)
+                     }]
+        if !Settings.readOnly {
+            items.append(menuAction("Edit Link", "pencil") { [weak self] in
+                guard let self, NSMaxRange(l.range) <= self.textView.textStorage.length else { return }
+                self.textView.lastTouch = CGPoint(x: -1000, y: -1000) // not on the link: a touch on a link opens it and stops the edit
+                self.textView.becomeFirstResponder()
+                self.textView.selectedRange = NSRange(location: l.range.location + 1, length: 0) // the cursor in the link shows its markdown
+            })
+        }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(title: l.dest, children: items) })
+    }
+
+    /// Only the link text lifts, not the whole note.
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
+        guard let a = textView.position(from: textView.beginningOfDocument, offset: menuLink.location),
+              let b = textView.position(from: a, offset: menuLink.length), let range = textView.textRange(from: a, to: b) else { return nil }
+        // ponytail: a link on two lines lifts the full width of the two lines.
+        let rects = textView.selectionRects(for: range).map(\.rect).filter { $0.width > 1 }
+        guard let first = rects.first else { return nil }
+        return menuPreview(of: textView, rect: rects.reduce(first) { $0.union($1) }.insetBy(dx: -4, dy: -2))
     }
 
     private func open(_ dest: String) {

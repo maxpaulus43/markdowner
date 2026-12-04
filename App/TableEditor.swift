@@ -4,7 +4,7 @@ import UIKit
 /// A handle above the column and a handle left of the row: a tap selects the column or row, a second tap opens the menu,
 /// a drag moves it. The two dots on the selection make it larger (more rows or columns).
 /// The view only changes its `model`. The editor screen writes the model back to the note as markdown.
-final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelegate {
+final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelegate, UIContextMenuInteractionDelegate {
     /// Room above the grid for the column handle, and left of it for the row handle.
     static let top: CGFloat = 24, left: CGFloat = 20
     /// The table that has the keyboard now.
@@ -22,6 +22,8 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     private let field = UITextView()
     private let colHandle = Handle(), rowHandle = Handle()
     private var cell: (row: Int, col: Int)?
+    /// The cell of the long press menu.
+    private var menuCell: (row: Int, col: Int)?
     /// Whole rows or whole columns that are selected.
     private var selection: (rows: Bool, range: ClosedRange<Int>)?
     private let outline = UIView()
@@ -53,6 +55,7 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         addSubview(scroll)
         scroll.addSubview(grid)
         grid.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        grid.addInteraction(UIContextMenuInteraction(delegate: self))
 
         field.delegate = self
         field.isScrollEnabled = false
@@ -299,6 +302,43 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
             e.onDelete?(e)
         })
         return UIMenu(children: items)
+    }
+
+    /// Long press on a cell while no keyboard is up: copy, add and delete for the row, the column and the table.
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
+        guard cell == nil, (superview as? UITextView)?.isFirstResponder != true else { return nil }
+        let row = index(p.y, layout.rowH), col = index(p.x, layout.colW)
+        guard row < model.rows.count, col < model.cols else { return nil }
+        menuCell = (row, col)
+        selection = nil
+        relayout()
+        // Each command works on a selection of one row or one column.
+        func on(rows: Bool, _ run: @escaping (TableEditor) -> Void) -> () -> Void {
+            { [weak self] in
+                guard let self else { return }
+                self.selection = (rows, rows ? row...row : col...col)
+                run(self)
+            }
+        }
+        let copy = [menuAction("Copy Cell", "doc.on.doc") { [model] in UIPasteboard.general.string = model.rows[row][col] },
+                    menuAction("Copy Table", "tablecells") { [model] in UIPasteboard.general.string = model.markdown().text }]
+        let add = [menuAction("Add Row Above", "arrow.up.to.line", on(rows: true) { $0.insert(.rowAbove, at: row) }),
+                   menuAction("Add Row Below", "arrow.down.to.line", on(rows: true) { $0.insert(.rowBelow, at: row) }),
+                   menuAction("Add Column Before", "arrow.left.to.line", on(rows: false) { $0.insert(.colLeft, at: col) }),
+                   menuAction("Add Column After", "arrow.right.to.line", on(rows: false) { $0.insert(.colRight, at: col) })]
+        var delete: [UIAction] = []
+        if model.rows.count > 1 { delete.append(menuAction("Delete Row", "trash", delete: true, on(rows: true) { $0.deleteSelection() })) }
+        if model.cols > 1 { delete.append(menuAction("Delete Column", "trash", delete: true, on(rows: false) { $0.deleteSelection() })) }
+        delete.append(menuAction("Delete Table", "trash", delete: true) { [weak self] in if let self { self.onDelete?(self) } })
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            UIMenu(children: [copy, add, delete].map { UIMenu(options: .displayInline, children: $0) })
+        })
+    }
+
+    /// Only the cell lifts, not the whole table.
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
+        guard let c = menuCell, c.row < model.rows.count, c.col < model.cols else { return nil }
+        return menuPreview(of: grid, rect: rect(c.row, c.col).offsetBy(dx: 0, dy: -TableEditor.top))
     }
 
     /// Adds one row or column next to the selection and selects the new one.
