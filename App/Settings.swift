@@ -25,7 +25,6 @@ enum Settings {
         let host = UIHostingController(rootView: SettingsView(showGuide: { [weak vc] in
             vc?.dismiss(animated: true) { if let vc { Onboarding.present(from: vc) } }
         }))
-        host.sheetPresentationController?.detents = [.medium(), .large()]
         vc.present(host, animated: true)
     }
 }
