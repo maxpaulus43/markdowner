@@ -1,0 +1,7 @@
+Themes. Pick Solarized Light, Catppuccin Latte, Nord, Dracula or Tokyo Night, or make your own: choose each color and the font, and see the result in a sample at once.
+
+Add a photo. A new button on the keyboard bar puts a photo from your library into the note. You can also paste a picture. In Settings you choose the folder for new pictures.
+
+On an iPad and on a Mac, the text now stays a column in the middle of a wide window.
+
+Settings now opens at full height.
