@@ -174,6 +174,13 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     /// the keyboard layout guide does not move for it (seen on an iPad, 2026-12-04). Give the text room to scroll clear of the bar.
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // A wide window (iPad, Mac): the text stays a column in the middle. Long lines are hard to read.
+        let side = max(12, ((textView.bounds.width - 760 * Settings.textScale) / 2).rounded())
+        if textView.textContainerInset.left != side {
+            textView.textContainerInset.left = side
+            textView.textContainerInset.right = side
+            placeOverlays()
+        }
         guard let end = keyboardEnd, let screen = view.window?.windowScene?.screen else { return }
         let overlap = max(0, textView.frame.maxY - view.convert(end, from: screen.coordinateSpace).minY)
         if textView.contentInset.bottom != overlap {

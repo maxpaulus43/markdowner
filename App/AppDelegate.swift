@@ -49,7 +49,7 @@ enum NotesFolder {
 }
 
 /// Home screen: the Apple file browser.
-final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowserViewControllerDelegate {
+final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowserViewControllerDelegate, UIDocumentPickerDelegate {
     private var revealed = false
 
     init() {
@@ -67,6 +67,27 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
         })
         settings.accessibilityLabel = "Settings"
         additionalTrailingNavigationBarButtonItems = [settings]
+        // On a Mac the browser is a separate open window. After Cancel the app window is empty, so it gets its own buttons.
+        guard ProcessInfo.processInfo.isiOSAppOnMac else { return }
+        var open = UIButton.Configuration.filled(); open.title = "Open Note…"
+        var gear = UIButton.Configuration.plain(); gear.title = "Settings"
+        let stack = UIStackView(arrangedSubviews: [
+            UIButton(configuration: open, primaryAction: UIAction { [weak self] _ in
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType("net.daringfireball.markdown") ?? .plainText, .plainText])
+                picker.delegate = self
+                self?.present(picker, animated: true)
+            }),
+            UIButton(configuration: gear, primaryAction: UIAction { [weak self] _ in if let self { Settings.present(from: self) } }),
+        ])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor), stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let url = urls.first { open(url) }
     }
 
     override func viewDidAppear(_ animated: Bool) {
