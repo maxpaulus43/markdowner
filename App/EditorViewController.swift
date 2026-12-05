@@ -48,7 +48,7 @@ final class DecoratedFragment: NSTextLayoutFragment {
         let x = point.x - layoutFragmentFrame.minX, h = layoutFragmentFrame.height
         var rect = CGRect.zero, color = UIColor.clear
         switch decoration {
-        case .code: rect = CGRect(x: x, y: point.y, width: containerWidth, height: h); color = .secondarySystemBackground
+        case .code: rect = CGRect(x: x, y: point.y, width: containerWidth, height: h); color = Look.color(.code)
         case .quote(let c): rect = CGRect(x: x + 5, y: point.y, width: 3, height: h); color = c
         case .rule: if ruleVisible { rect = CGRect(x: x + 5, y: point.y + h / 2 - 1, width: containerWidth - 10, height: 2); color = .systemGray3 }
         case nil: break
@@ -61,7 +61,7 @@ final class DecoratedFragment: NSTextLayoutFragment {
             guard let line = textLineFragments.first(where: { NSLocationInRange(m.index, $0.characterRange) }) else { continue }
             let box = line.typographicBounds, baseline = point.y + box.minY + line.glyphOrigin.y
             UIGraphicsPushContext(context)
-            m.image.withTintColor(UIColor.label.resolvedColor(with: .current), renderingMode: .alwaysOriginal)
+            m.image.withTintColor(Look.color(.text).resolvedColor(with: .current), renderingMode: .alwaysOriginal)
                 .draw(at: CGPoint(x: point.x + box.minX + line.locationForCharacter(at: m.index).x,
                                   y: baseline - m.image.size.height + (m.image.baselineOffsetFromBottom ?? 0)))
             UIGraphicsPopContext()
@@ -71,10 +71,10 @@ final class DecoratedFragment: NSTextLayoutFragment {
         let left = point.x + box.minX + line.locationForCharacter(at: b.index).x
         UIGraphicsPushContext(context)
         if b.kind == "dot" {
-            let dot = "•" as NSString, attrs: [NSAttributedString.Key: Any] = [.font: b.font, .foregroundColor: UIColor.label]
+            let dot = "•" as NSString, attrs: [NSAttributedString.Key: Any] = [.font: b.font, .foregroundColor: Look.color(.text)]
             dot.draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - b.font.lineHeight) / 2), withAttributes: attrs)
         } else if let image = UIImage(systemName: b.kind == "done" ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: b.font.pointSize * 1.15)) {
-            let tint = (b.kind == "done" ? UIColor.systemBlue : .secondaryLabel).resolvedColor(with: .current)
+            let tint = (b.kind == "done" ? Look.color(.accent) : .secondaryLabel).resolvedColor(with: .current)
             image.withTintColor(tint, renderingMode: .alwaysOriginal).draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - image.size.height) / 2))
         }
         UIGraphicsPopContext()
@@ -191,7 +191,6 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
         title = file.url.deletingPathExtension().lastPathComponent
         navigationItem.largeTitleDisplayMode = .never
         let close = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: UIAction { [weak self] _ in self?.close() })
@@ -219,7 +218,6 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 32, right: 12)
         textView.smartDashesType = .no
         textView.smartQuotesType = .no
-        textView.backgroundColor = .systemBackground
         textView.onLayout = { [weak self] in self?.layoutOverlays() }
         textView.onPastePicture = { [weak self] in self?.pastePicture() }
         textView.translatesAutoresizingMaskIntoConstraints = false
@@ -264,7 +262,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     /// New theme, new block views, full restyle. For font size, dark mode and rotation changes.
     private func rebuild() {
+        Look.reload()
         let theme = Theme()
+        view.backgroundColor = Look.color(.background)
+        textView.backgroundColor = Look.color(.background)
         styler = MarkdownStyler(theme: theme)
         host = BlockHost(styler: MarkdownStyler(theme: theme))
         host.baseURL = file.url.deletingLastPathComponent()

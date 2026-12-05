@@ -12,9 +12,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         window = UIWindow(windowScene: scene)
         window?.rootViewController = browser
-        window?.overrideUserInterfaceStyle = Settings.appearance
+        window?.overrideUserInterfaceStyle = Look.style
+        window?.tintColor = Look.color(.accent)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.window?.overrideUserInterfaceStyle = Settings.appearance
+            Look.reload()
+            self?.window?.overrideUserInterfaceStyle = Look.style
+            self?.window?.tintColor = Look.color(.accent)
         }
         window?.makeKeyAndVisible()
         if let url = options.urlContexts.first?.url { browser.open(url) }

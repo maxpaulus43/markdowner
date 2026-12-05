@@ -35,6 +35,8 @@ final class StylerTests: XCTestCase {
         guard case .code(let text, let lang) = d.blocks.first?.kind else { return XCTFail("no code block") }
         XCTAssertEqual([text, lang], ["let a = \"s\" // c\n", "swift"])
         XCTAssertEqual(Highlighter.tokens("let a = \"s\" // c", language: "swift").map(\.range.location), [0, 8, 12])
+        // A theme with a wrong number of colors falls back to the system colors without a message.
+        for t in Look.presets { XCTAssertEqual(t.colors.count, Look.Part.allCases.count, t.name) }
     }
 
     /// A table inside a list item has spaces before it. The whole first line must get the height of the table view.

@@ -32,12 +32,12 @@ enum Highlighter {
         var out: [(NSRange, UIColor)] = []
         re.enumerateMatches(in: code, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
             guard let m else { return }
-            if m.range(at: 1).location != NSNotFound { out.append((m.range, .systemGray)) }
-            else if m.range(at: 2).location != NSNotFound { out.append((m.range, .systemRed)) }
-            else if m.range(at: 3).location != NSNotFound { out.append((m.range, .systemBlue)) }
+            if m.range(at: 1).location != NSNotFound { out.append((m.range, Look.color(.comment))) }
+            else if m.range(at: 2).location != NSNotFound { out.append((m.range, Look.color(.string))) }
+            else if m.range(at: 3).location != NSNotFound { out.append((m.range, Look.color(.number))) }
             else {
                 let w = ns.substring(with: m.range)
-                if markup.contains(lang) || keywords.contains(lang == "sql" ? w.lowercased() : w) { out.append((m.range, .systemPurple)) }
+                if markup.contains(lang) || keywords.contains(lang == "sql" ? w.lowercased() : w) { out.append((m.range, Look.color(.keyword))) }
             }
         }
         return out

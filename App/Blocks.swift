@@ -239,7 +239,7 @@ final class BlockHost {
         label.font = .preferredFont(forTextStyle: .footnote)
         label.textColor = .secondaryLabel
         label.textAlignment = .center
-        label.backgroundColor = .secondarySystemBackground
+        label.backgroundColor = styler.theme.codeBackground
         label.layer.cornerRadius = 8
         label.layer.masksToBounds = true
         return label
@@ -327,7 +327,7 @@ func menuAction(_ title: String, _ symbol: String, delete: Bool = false, _ run: 
 func menuPreview(of view: UIView, rect: CGRect) -> UITargetedPreview? {
     guard let picture = view.resizableSnapshotView(from: rect, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
     let p = UIPreviewParameters()
-    p.backgroundColor = .systemBackground
+    p.backgroundColor = Look.color(.background)
     return UITargetedPreview(view: picture, parameters: p, target: UIPreviewTarget(container: view, center: CGPoint(x: rect.midX, y: rect.midY)))
 }
 
@@ -414,7 +414,7 @@ final class TableView: UIView {
             for (c, s) in row.enumerated() {
                 let cell = CGRect(x: x, y: y, width: table.colW[c], height: table.rowH[r])
                 if r == 0 || r % 2 == 0 {
-                    (r == 0 ? UIColor.secondarySystemBackground : UIColor.secondarySystemBackground.withAlphaComponent(0.4)).setFill()
+                    (r == 0 ? Look.color(.code) : Look.color(.code).withAlphaComponent(0.4)).setFill()
                     UIRectFill(cell)
                 }
                 UIColor.separator.setStroke()

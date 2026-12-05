@@ -6,7 +6,9 @@ enum Settings {
     private static var d: UserDefaults { .standard }
     /// 0 = same as the phone, 1 = light, 2 = dark.
     static var appearance: UIUserInterfaceStyle { UIUserInterfaceStyle(rawValue: d.integer(forKey: "appearance")) ?? .unspecified }
-    static var design: UIFontDescriptor.SystemDesign { [.default, .serif, .rounded, .monospaced][min(max(d.integer(forKey: "font"), 0), 3)] }
+    static var design: UIFontDescriptor.SystemDesign { [.default, .serif, .rounded, .monospaced, .default][min(max(d.integer(forKey: "font"), 0), 4)] }
+    /// A font family by name. Only for the font choice "Other".
+    static var fontFamily: String { d.integer(forKey: "font") == 4 ? d.string(forKey: "fontFamily") ?? "Georgia" : "" }
     static var textScale: CGFloat { let v = d.double(forKey: "textScale"); return v == 0 ? 1 : v }
     static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
@@ -17,7 +19,7 @@ enum Settings {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
     }
     /// Changes when the editor must draw the text again.
-    static var textSignature: String { "\(d.integer(forKey: "font")) \(textScale) \(livePreview) \(richTables) \(readOnly)" }
+    static var textSignature: String { "\(d.integer(forKey: "font")) \(fontFamily) \(textScale) \(livePreview) \(richTables) \(readOnly) \(Look.name) \(Look.name == "Custom" ? Look.custom : [])" }
 
     static var licenses: String { Bundle.main.url(forResource: "Licenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 
@@ -29,10 +31,144 @@ enum Settings {
     }
 }
 
-struct SettingsView: View {
-    var showGuide: () -> Void = {}
+/// The colors of the note. Theme "" = Apple's colors (light and dark). All other themes have fixed colors.
+enum Look {
+    enum Part: Int, CaseIterable {
+        case background, text, heading, link, quote, code, accent, comment, keyword, string, number
+        var label: String { ["Background", "Text", "Headings", "Links", "Quotes", "Code Background", "Accent", "Comments", "Keywords", "Strings", "Numbers"][rawValue] }
+        var system: UIColor { [.systemBackground, .label, .label, .link, .secondaryLabel, .secondarySystemBackground, .systemBlue, .systemGray, .systemPurple, .systemRed, .systemBlue][rawValue] }
+    }
+    /// One number for each `Part`, in that sequence.
+    static let presets: [(name: String, colors: [Int])] = [
+        ("Solarized Light", [0xfdf6e3, 0x586e75, 0xcb4b16, 0x268bd2, 0x839496, 0xeee8d5, 0x2aa198, 0x93a1a1, 0x859900, 0x2aa198, 0xd33682]),
+        ("Catppuccin Latte", [0xeff1f5, 0x4c4f69, 0x8839ef, 0x1e66f5, 0x6c6f85, 0xe6e9ef, 0x1e66f5, 0x9ca0b0, 0x8839ef, 0x40a02b, 0xfe640b]),
+        ("Nord", [0x2e3440, 0xd8dee9, 0x88c0d0, 0x81a1c1, 0x9aa5b8, 0x3b4252, 0x88c0d0, 0x7b88a1, 0x81a1c1, 0xa3be8c, 0xb48ead]),
+        ("Dracula", [0x282a36, 0xf8f8f2, 0xbd93f9, 0x8be9fd, 0x9ea8c7, 0x343746, 0xff79c6, 0x6272a4, 0xff79c6, 0xf1fa8c, 0xbd93f9]),
+        ("Tokyo Night", [0x1a1b26, 0xc0caf5, 0x7aa2f7, 0x7dcfff, 0x9aa5ce, 0x24283b, 0xbb9af7, 0x565f89, 0xbb9af7, 0x9ece6a, 0xff9e64]),
+    ]
+    static var name: String { UserDefaults.standard.string(forKey: "theme") ?? "" }
+    /// ponytail: one custom theme. Make it a list with names when a user wants to keep more than one.
+    static var custom: [Int] { UserDefaults.standard.array(forKey: "customTheme") as? [Int] ?? [] }
+
+    private(set) static var colors = load()
+    /// Call after the theme setting changed.
+    static func reload() { colors = load() }
+    static func color(_ part: Part) -> UIColor { colors[part.rawValue] }
+    /// The marks of markdown (#, **, …) while they show.
+    static var marker: UIColor { name.isEmpty ? .tertiaryLabel : color(.quote).withAlphaComponent(0.6) }
+    /// A fixed theme makes the app light or dark by its background.
+    static var style: UIUserInterfaceStyle {
+        guard !name.isEmpty else { return Settings.appearance }
+        var white: CGFloat = 0
+        color(.background).getWhite(&white, alpha: nil)
+        return white < 0.5 ? .dark : .light
+    }
+
+    private static func load() -> [UIColor] {
+        let hex = name == "Custom" ? custom : presets.first { $0.name == name }?.colors ?? []
+        guard hex.count == Part.allCases.count else { return Part.allCases.map(\.system) }
+        return hex.map { UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
+    }
+    static func hex(_ color: UIColor, dark: Bool) -> Int {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        color.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).getRed(&r, green: &g, blue: &b, alpha: nil)
+        let byte = { (v: CGFloat) in Int((min(max(v, 0), 1) * 255).rounded()) }
+        return byte(r) << 16 | byte(g) << 8 | byte(b)
+    }
+}
+
+/// Settings > Colors and Font. A sample on top shows the look at once.
+struct ThemePage: View {
+    @AppStorage("theme") private var name = ""
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("font") private var font = 0
+    @AppStorage("fontFamily") private var fontFamily = "Georgia"
+    @State private var colors = Look.colors
+    @Environment(\.colorScheme) private var scheme
+
+    private func c(_ part: Look.Part) -> Color { Color(colors[part.rawValue]) }
+    private func pick(_ theme: String) { name = theme; Look.reload(); colors = Look.colors }
+
+    var body: some View {
+        let theme = Theme()
+        let f = { (k: CGFloat, bold: Bool, mono: Bool) in Font(theme.font(size: 17 * k, bold: bold, mono: mono) as CTFont) }
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Trip to the Lake").font(f(1.45, true, false)).foregroundStyle(c(.heading))
+                    (Text("Pack the tent and read the ") + Text("checklist").foregroundColor(c(.link)) + Text(" first."))
+                        .font(f(1, false, false)).foregroundStyle(c(.text))
+                    HStack(spacing: 8) {
+                        Rectangle().fill(Color(.separator)).frame(width: 3)
+                        Text("A quote looks like this.").font(f(1, false, false)).foregroundStyle(c(.quote))
+                    }.fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(c(.accent))
+                        Text("Buy food").font(f(1, false, false)).foregroundStyle(c(.text))
+                    }
+                    (Text("let ").foregroundColor(c(.keyword)) + Text("days = ") + Text("3").foregroundColor(c(.number))
+                        + Text(" + ") + Text("\"two\"").foregroundColor(c(.string)) + Text(" // sum").foregroundColor(c(.comment)))
+                        .font(f(1, false, true)).foregroundStyle(c(.text))
+                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(c(.code), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .padding(.vertical, 6)
+                .listRowBackground(c(.background))
+                .accessibilityLabel("Sample of the theme")
+            }
+            Section("Theme") {
+                ForEach([""] + Look.presets.map(\.name) + ["Custom"], id: \.self) { t in
+                    Button { pick(t) } label: {
+                        HStack {
+                            Text(t.isEmpty ? "System" : t)
+                            Spacer()
+                            if t == name { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        }
+                    }.tint(.primary)
+                }
+                if name.isEmpty {
+                    Picker("Light or Dark", selection: $appearance) {
+                        Text("Same as Phone").tag(0)
+                        Text("Light").tag(1)
+                        Text("Dark").tag(2)
+                    }.pickerStyle(.segmented)
+                }
+            }
+            Section {
+                ForEach(Look.Part.allCases, id: \.rawValue) { part in
+                    ColorPicker(part.label, selection: Binding(get: { c(part) }, set: { new in
+                        colors[part.rawValue] = UIColor(new)
+                        UserDefaults.standard.set(colors.map { Look.hex($0, dark: scheme == .dark) }, forKey: "customTheme")
+                        pick("Custom")
+                    }), supportsOpacity: false)
+                }
+            } header: {
+                Text("Colors")
+            } footer: {
+                Text("A change of a color makes the theme Custom. It starts from the theme that you see now.")
+            }
+            Section("Font") {
+                Picker("Font", selection: $font) {
+                    Text("System").tag(0)
+                    Text("Serif").tag(1)
+                    Text("Rounded").tag(2)
+                    Text("Mono").tag(3)
+                    Text("Other").tag(4)
+                }
+                if font == 4 {
+                    Picker("Family", selection: $fontFamily) {
+                        ForEach(UIFont.familyNames.sorted(), id: \.self) { Text($0).font(.custom($0, size: 17)).tag($0) }
+                    }.pickerStyle(.navigationLink)
+                }
+            }
+        }
+        .navigationTitle("Colors and Font")
+    }
+}
+
+struct SettingsView: View {
+    var showGuide: () -> Void = {}
+    @AppStorage("theme") private var theme = ""
     @AppStorage("textScale") private var textScale = 1.0
     @AppStorage("livePreview") private var livePreview = true
     @AppStorage("richTables") private var richTables = true
@@ -50,11 +186,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Theme") {
-                    Picker("Theme", selection: $appearance) {
-                        Text("Same as Phone").tag(0)
-                        Text("Light").tag(1)
-                        Text("Dark").tag(2)
-                    }.pickerStyle(.segmented)
+                    NavigationLink { ThemePage() } label: { LabeledContent("Colors and Font", value: theme.isEmpty ? "System" : theme) }
                     Picker("App Icon", selection: $darkIcon) {
                         Text("Light").tag(false)
                         Text("Dark").tag(true)
@@ -62,12 +194,6 @@ struct SettingsView: View {
                     .onChange(of: darkIcon) { _, dark in UIApplication.shared.setAlternateIconName(dark ? "AppIconDark" : nil) }
                 }
                 Section("Text") {
-                    Picker("Font", selection: $font) {
-                        Text("System").tag(0)
-                        Text("Serif").tag(1)
-                        Text("Rounded").tag(2)
-                        Text("Mono").tag(3)
-                    }
                     Stepper("Size: \(Int((textScale * 100).rounded())) %", value: $textScale, in: 0.8...1.6, step: 0.1)
                     Toggle("Live Preview", isOn: $livePreview)
                     Toggle("Table Editor", isOn: $richTables).disabled(!livePreview)

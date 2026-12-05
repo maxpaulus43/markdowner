@@ -21,19 +21,25 @@ struct Theme {
     var livePreview = Settings.livePreview
     /// Tables stay a grid while you edit them. Off: a table becomes raw text when the cursor enters it.
     var richTables = Settings.richTables && Settings.livePreview && !Settings.readOnly
-    var text = UIColor.label
-    var marker = UIColor.tertiaryLabel
-    var link = UIColor.link
-    var quote = UIColor.secondaryLabel
-    var codeBackground = UIColor.secondarySystemBackground
+    var family = Settings.fontFamily
+    var text = Look.color(.text)
+    var heading = Look.color(.heading)
+    var marker = Look.marker
+    var link = Look.color(.link)
+    var quote = Look.color(.quote)
+    var codeBackground = Look.color(.code)
     var headingScale: [CGFloat] = [1.7, 1.45, 1.25, 1.1, 1, 1]
 
     func font(size: CGFloat? = nil, bold: Bool = false, italic: Bool = false, mono: Bool = false) -> UIFont {
         let s = size ?? self.size
         var f = mono ? UIFont.monospacedSystemFont(ofSize: s * 0.9, weight: bold ? .bold : .regular)
                      : UIFont.systemFont(ofSize: s, weight: bold ? .bold : .regular)
-        if !mono, design != .default, let d = f.fontDescriptor.withDesign(design) { f = UIFont(descriptor: d, size: 0) }
-        if italic, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+        var traits: UIFontDescriptor.SymbolicTraits = italic ? .traitItalic : []
+        if !mono, !family.isEmpty {
+            f = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family]), size: s)
+            if bold { traits.insert(.traitBold) }
+        } else if !mono, design != .default, let d = f.fontDescriptor.withDesign(design) { f = UIFont(descriptor: d, size: 0) }
+        if !traits.isEmpty, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(traits)) {
             f = UIFont(descriptor: d, size: 0)
         }
         return f
@@ -318,7 +324,7 @@ final class MarkdownStyler {
             c.bold = true
             let ps = NSMutableParagraphStyle()
             ps.paragraphSpacingBefore = theme.size * 0.4
-            add(r, [.font: font(c), .paragraphStyle: ps])
+            add(r, [.font: font(c), .paragraphStyle: ps, .foregroundColor: theme.heading])
             let lines = lineRanges(in: r)
             if lines.count > 1, let under = lines.last, match("^[ \\t]*(=+|-+)[ \\t]*$", in: under) != nil {
                 addSpan(reveal: r, markers: [under]) // heading with a line of = or - under it

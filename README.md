@@ -22,7 +22,7 @@ Your notes are plain `.md` files in your own folders (Files app, iCloud Drive, a
 - Export to PDF, HTML or Markdown
 - Bar above the keyboard, command panel, keyboard shortcuts for a hardware keyboard
 - Autosave, with a warning when the file changed in another place
-- Light and dark theme, font and text size, read only mode
+- Themes (Solarized, Catppuccin, Nord, Dracula, Tokyo Night) and your own colors and font; text size, read only mode
 
 ## Build
 

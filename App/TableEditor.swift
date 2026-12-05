@@ -61,18 +61,18 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         field.isScrollEnabled = false
         field.textContainerInset = UIEdgeInsets(top: TableView.Layout.pad.height - 1, left: TableView.Layout.pad.width - 1, bottom: 0, right: 0)
         field.textContainer.lineFragmentPadding = 0
-        field.backgroundColor = .systemBackground
+        field.backgroundColor = Look.color(.background)
         field.layer.borderWidth = 2
-        field.layer.borderColor = UIColor.tintColor.cgColor
+        field.layer.borderColor = Look.color(.accent).cgColor
         field.returnKeyType = .next
         field.smartDashesType = .no
         field.smartQuotesType = .no
         field.inputAccessoryView = bar
         scroll.addSubview(field)
         outline.layer.borderWidth = 2
-        outline.layer.borderColor = UIColor.tintColor.cgColor
+        outline.layer.borderColor = Look.color(.accent).cgColor
         outline.isUserInteractionEnabled = false
-        marker.backgroundColor = .tintColor
+        marker.backgroundColor = Look.color(.accent)
         marker.isHidden = true
         scroll.addSubview(outline)
         scroll.addSubview(marker)
@@ -236,7 +236,7 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
                   let picture = grid.resizableSnapshotView(from: scroll.convert(r, to: grid), afterScreenUpdates: false, withCapInsets: .zero) else { return }
             picture.frame = r
             picture.layer.borderWidth = 2
-            picture.layer.borderColor = UIColor.tintColor.cgColor
+            picture.layer.borderColor = Look.color(.accent).cgColor
             picture.layer.shadowOpacity = 0.25
             picture.layer.shadowRadius = 6
             picture.alpha = 0.9
@@ -472,7 +472,7 @@ private final class Handle: UIView {
 
     func show(_ frame: CGRect, selected: Bool, vertical: Bool) {
         self.frame = frame
-        backgroundColor = selected ? .tintColor : .tertiarySystemFill
+        backgroundColor = selected ? Look.color(.accent) : .tertiarySystemFill
         layer.cornerRadius = selected ? 4 : min(frame.width, frame.height) / 2
         icon.tintColor = selected ? .white : .secondaryLabel
         icon.transform = .identity
@@ -491,7 +491,7 @@ private final class Dot: UIView {
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: 30, height: 30))
         let dot = UIView(frame: CGRect(x: 10, y: 10, width: 10, height: 10))
-        dot.backgroundColor = .tintColor
+        dot.backgroundColor = Look.color(.accent)
         dot.layer.cornerRadius = 5
         dot.isUserInteractionEnabled = false
         addSubview(dot)
