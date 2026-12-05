@@ -4,6 +4,7 @@
 # Before each upload: raise CURRENT_PROJECT_VERSION in project.yml. Apple refuses the same number two times.
 set -e
 cd "$(dirname "$0")"
+[ -f .local.env ] && . ./.local.env
 export DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer
 xcodegen generate >/dev/null
 rm -rf build/Markdowner.xcarchive

@@ -28,7 +28,15 @@ Your notes are plain `.md` files in your own folders (Files app, iCloud Drive, a
 
 You need Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The Xcode project is generated from `project.yml`.
 
+Make a file `.local.env` (it is not in git) with your Apple team id, and the device id if you use `./phone.sh`:
+
 ```sh
+export DEVELOPMENT_TEAM=YOURTEAMID
+PHONE=your-device-id
+```
+
+```sh
+. ./.local.env
 xcodegen generate
 open Markdowner.xcodeproj
 ```
