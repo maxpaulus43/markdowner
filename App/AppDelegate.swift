@@ -18,9 +18,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             Look.reload()
             self?.window?.overrideUserInterfaceStyle = Look.style
             self?.window?.tintColor = Look.color(.accent)
+            self?.shareLook()
         }
         window?.makeKeyAndVisible()
-        if let url = options.urlContexts.first?.url { browser.open(url) }
+        if let url = options.urlContexts.first?.url { open(url) }
         #if DEBUG
         // For screenshots and tests: -openPath /path/to/file.md
         if let path = UserDefaults.standard.string(forKey: "openPath") { browser.open(URL(fileURLWithPath: path)) }
@@ -28,7 +29,33 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
-        if let url = contexts.first?.url { browser.open(url) }
+        if let url = contexts.first?.url { open(url) }
+    }
+
+    /// A file, or `markdowner://pinned` from the widget: the note that the widget shows.
+    private func open(_ url: URL) {
+        guard url.scheme == "markdowner" else { return browser.open(url) }
+        // Off the main thread: a bookmark to a network drive can wait a long time for the drive.
+        let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value
+        Pinned.queue.async {
+            guard let path = path ?? Pinned.note(nil)?.path, let note = Pinned.url(path) else { return }
+            DispatchQueue.main.async { if (self.browser.shown as? EditorViewController)?.url.standardizedFileURL.path != note.standardizedFileURL.path { self.browser.open(note) } }
+        }
+    }
+
+    /// The widget draws with the colors and the font of the app. Apple's colors when the theme is System.
+    private func shareLook() {
+        Pinned.look = ["colors": Look.name.isEmpty ? [] : Look.colors.map { Look.hex($0, dark: false) },
+                       "font": UserDefaults.standard.integer(forKey: "font"), "family": Settings.fontFamily]
+    }
+
+    /// Ticks from the widget go into the file. Then an open note reads the file again.
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        Pinned.store.set(Settings.linkedTodos, forKey: "linked")
+        shareLook()
+        DispatchQueue.global(qos: .utility).async {
+            if Pinned.sync(Pinned.due, wait: 10) { DispatchQueue.main.async { NotificationCenter.default.post(name: Pinned.changed, object: nil) } }
+        }
     }
 }
 
@@ -114,6 +141,13 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
             guard let self, self.presentedViewController == nil, self.view.window != nil else { return }
             Onboarding.present(from: self)
         }
+    }
+
+    /// The note on screen, if there is one.
+    var shown: UIViewController? {
+        var top: UIViewController = self, nav: UINavigationController?
+        while let next = top.presentedViewController { top = next; nav = next as? UINavigationController ?? nav }
+        return nav?.viewControllers.first
     }
 
     func open(_ url: URL) {

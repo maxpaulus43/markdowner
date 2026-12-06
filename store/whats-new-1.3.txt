@@ -1,0 +1,7 @@
+Home screen widget. Put a note on your home screen. Tick its task boxes there, without opening the app. A tap on the text opens the note.
+
+To choose the note: open it, tap the share button, then "Show in Widget". Or touch and hold the widget and tap Edit Widget. Each widget can show a different note.
+
+The widget has the colors and the font of your theme.
+
+Line gap. In Settings > Colors and Font you now set the space between lines.

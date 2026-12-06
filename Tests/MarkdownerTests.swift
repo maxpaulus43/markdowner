@@ -312,4 +312,19 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(e.text, "\n\n![](My%20trip.assets/a.jpg)\n")
         XCTAssertEqual(EditorCommands.picture("a.png", in: "", selection: NSRange(location: 0, length: 0)).text, "![](a.png)\n")
     }
+
+    func testWidgetLinesAndTick() {
+        let note = "# List\n\n- [ ] Milk\n  - [ ] Oat\n- [x] Bread\nPlain **text**\n"
+        let lines = Pinned.lines(note, max: 10)
+        XCTAssertEqual(lines.map(\.kind), [.heading, .todo(done: false), .todo(done: false), .todo(done: true), .text])
+        XCTAssertEqual(lines.map(\.number), [0, 2, 3, 4, 5])
+        XCTAssertEqual(lines[1].text, "Milk")
+        XCTAssertEqual(lines.map(\.indent), [0, 0, 2, 0, 0])
+        // A tick on the parent ticks the nested box too (linked).
+        XCTAssertEqual(Pinned.toggled(note, line: 2, expect: "- [ ] Milk", linked: true), "# List\n\n- [x] Milk\n  - [x] Oat\n- [x] Bread\nPlain **text**\n")
+        // The line moved down by one: the tick finds it by its text.
+        XCTAssertEqual(Pinned.toggled("new\n" + note, line: 4, expect: "- [x] Bread", linked: false), "new\n# List\n\n- [ ] Milk\n  - [ ] Oat\n- [ ] Bread\nPlain **text**\n")
+        // The line is gone: no change.
+        XCTAssertNil(Pinned.toggled(note, line: 2, expect: "- [ ] Eggs", linked: false))
+    }
 }

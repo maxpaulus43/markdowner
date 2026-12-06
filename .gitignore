@@ -1,5 +1,7 @@
 Markdowner.xcodeproj
 App/Info.plist
+Widget/Info.plist
+*.entitlements
 build/
 DerivedData/
 .DS_Store

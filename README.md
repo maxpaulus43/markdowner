@@ -22,6 +22,7 @@ Your notes are plain `.md` files in your own folders (Files app, iCloud Drive, a
 - Export to PDF, HTML or Markdown
 - Bar above the keyboard, command panel, keyboard shortcuts for a hardware keyboard
 - Autosave, with a warning when the file changed in another place
+- Home screen widgets: each shows a note in your theme; tick its task boxes from the home screen
 - Themes (Solarized, Catppuccin, Nord, Dracula, Tokyo Night) and your own colors and font; text size, read only mode
 
 ## Build

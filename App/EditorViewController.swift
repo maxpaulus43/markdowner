@@ -121,7 +121,13 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let b = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), menu: UIMenu(title: "Export", children: [
             UIAction(title: "PDF", image: UIImage(systemName: "doc.richtext")) { [weak self] _ in self?.export("pdf") },
             UIAction(title: "HTML", image: UIImage(systemName: "chevron.left.forwardslash.chevron.right")) { [weak self] _ in self?.export("html") },
-            UIAction(title: "Markdown", image: UIImage(systemName: "doc.plaintext")) { [weak self] _ in self?.export("md") }]))
+            UIAction(title: "Markdown", image: UIImage(systemName: "doc.plaintext")) { [weak self] _ in self?.export("md") },
+            UIDeferredMenuElement.uncached { [weak self] done in
+                guard let self, self.loaded else { return done([]) }
+                let on = Pinned.isPinned(self.url)
+                done([UIMenu(options: .displayInline, children: [
+                    UIAction(title: on ? "Remove from Widget" : "Show in Widget", image: UIImage(systemName: on ? "pin.slash" : "pin")) { _ in self.pin(!on) }])])
+            }]))
         b.accessibilityLabel = "Export"
         return b
     }()
@@ -233,12 +239,14 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         nc.addObserver(self, selector: #selector(checkDisk), name: UIApplication.willEnterForegroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(saveNow), name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        nc.addObserver(self, selector: #selector(checkDisk), name: Pinned.changed, object: nil)
         nc.addObserver(self, selector: #selector(settingsChanged), name: UserDefaults.didChangeNotification, object: nil)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.rebuild() }
 
         rebuild()
         io.async {
             let result = Result { try self.file.load() }
+            if case .success(let text) = result { Pinned.remember(self.file.url, text: text) } // the widget can show it
             DispatchQueue.main.async {
                 switch result {
                 case .success(let text):
@@ -941,6 +949,18 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         }
     }
 
+    var url: URL { file.url }
+
+    /// The home screen widget shows this note, or stops to show it.
+    private func pin(_ on: Bool) {
+        guard on else { return Pinned.unpin() }
+        Pinned.store.set(Settings.linkedTodos, forKey: "linked")
+        Pinned.pin(url)
+        let alert = UIAlertController(title: "Shown in the Widget", message: "The Markdowner widgets now show this note. To add a widget, touch and hold the Home Screen, then tap Edit and Add Widget. To show a different note in one widget, touch and hold that widget and tap Edit Widget.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
     /// `then(true)` means the text is safe on disk.
     private func save(closing: Bool = false, then: ((Bool) -> Void)? = nil) {
         saveTimer?.invalidate()
@@ -953,7 +973,9 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             DispatchQueue.main.async {
                 UIApplication.shared.endBackgroundTask(task)
                 switch result {
-                case .success(.saved): then?(true)
+                case .success(.saved):
+                    Pinned.update(self.url, text: text)
+                    then?(true)
                 case .success(.conflict(let disk)): self.presentConflict(disk); then?(false)
                 case .failure(let error): self.fail(error, closing: closing); then?(false)
                 }

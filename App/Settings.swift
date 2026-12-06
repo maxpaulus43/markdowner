@@ -9,6 +9,8 @@ enum Settings {
     static var design: UIFontDescriptor.SystemDesign { [.default, .serif, .rounded, .monospaced, .default][min(max(d.integer(forKey: "font"), 0), 4)] }
     /// A font family by name. Only for the font choice "Other".
     static var fontFamily: String { d.integer(forKey: "font") == 4 ? d.string(forKey: "fontFamily") ?? "Georgia" : "" }
+    /// The air between the lines of a paragraph, as a part of the text size.
+    static var lineGap: CGFloat { d.object(forKey: "lineGap") == nil ? 0.1 : d.double(forKey: "lineGap") }
     static var textScale: CGFloat { let v = d.double(forKey: "textScale"); return v == 0 ? 1 : v }
     static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
@@ -19,7 +21,7 @@ enum Settings {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
     }
     /// Changes when the editor must draw the text again.
-    static var textSignature: String { "\(d.integer(forKey: "font")) \(fontFamily) \(textScale) \(livePreview) \(richTables) \(readOnly) \(Look.name) \(Look.name == "Custom" ? Look.custom : [])" }
+    static var textSignature: String { "\(d.integer(forKey: "font")) \(fontFamily) \(textScale) \(lineGap) \(livePreview) \(richTables) \(readOnly) \(Look.name) \(Look.name == "Custom" ? Look.custom : [])" }
 
     static var licenses: String { Bundle.main.url(forResource: "Licenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 
@@ -83,6 +85,7 @@ struct ThemePage: View {
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("font") private var font = 0
     @AppStorage("fontFamily") private var fontFamily = "Georgia"
+    @AppStorage("lineGap") private var lineGap = 0.1
     @State private var colors = Look.colors
     @Environment(\.colorScheme) private var scheme
 
@@ -94,7 +97,7 @@ struct ThemePage: View {
         let f = { (k: CGFloat, bold: Bool, mono: Bool) in Font(theme.font(size: 17 * k, bold: bold, mono: mono) as CTFont) }
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6 + 17 * lineGap) {
                     Text("Trip to the Lake").font(f(1.45, true, false)).foregroundStyle(c(.heading))
                     (Text("Pack the tent and read the ") + Text("checklist").foregroundColor(c(.link)) + Text(" first."))
                         .font(f(1, false, false)).foregroundStyle(c(.text))
@@ -112,6 +115,7 @@ struct ThemePage: View {
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(c(.code), in: RoundedRectangle(cornerRadius: 8))
                 }
+                .lineSpacing(17 * lineGap)
                 .padding(.vertical, 6)
                 .listRowBackground(c(.background))
                 .accessibilityLabel("Sample of the theme")
@@ -160,6 +164,7 @@ struct ThemePage: View {
                         ForEach(UIFont.familyNames.sorted(), id: \.self) { Text($0).font(.custom($0, size: 17)).tag($0) }
                     }.pickerStyle(.navigationLink)
                 }
+                Stepper("Line Gap: \(Int((lineGap * 100).rounded())) %", value: $lineGap, in: 0...0.6, step: 0.05)
             }
         }
         .navigationTitle("Colors and Font")

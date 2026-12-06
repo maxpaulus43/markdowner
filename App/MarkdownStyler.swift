@@ -45,7 +45,7 @@ struct Theme {
         return f
     }
     /// A little air between the lines of a paragraph.
-    var lineGap: CGFloat { size * 0.1 }
+    var lineGap: CGFloat { size * Settings.lineGap }
     var base: [NSAttributedString.Key: Any] {
         let ps = NSMutableParagraphStyle()
         ps.lineSpacing = lineGap
