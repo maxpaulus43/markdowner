@@ -31,8 +31,8 @@ final class SidebarController: UISplitViewController {
     private func paint() {
         Look.reload()
         let list = viewController(for: .primary)
-        list?.view.backgroundColor = Look.color(.background)
-        Look.paint(list?.navigationController?.navigationBar)
+        list?.view.backgroundColor = Look.name.isEmpty ? .systemBackground : Look.sidebar
+        Look.paint(list?.navigationController?.navigationBar, Look.sidebar)
         empty.view.backgroundColor = Look.color(.background)
         Look.paint(empty.navigationController?.navigationBar)
     }

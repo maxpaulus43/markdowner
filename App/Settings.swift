@@ -83,12 +83,23 @@ enum Look {
         }
     }
 
+    /// The sidebar: the note background, a little darker.
+    /// ponytail: made from the background. Make it color 12 of the theme (`Part`, presets, saved custom themes, widget) when the user wants to choose it.
+    static var sidebar: UIColor {
+        UIColor { t in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            color(.background).resolvedColor(with: t).getRed(&r, green: &g, blue: &b, alpha: nil)
+            let f: CGFloat = r + g + b < 1.5 ? 0.82 : 0.95 // a dark color needs a larger step to show
+            return UIColor(red: r * f, green: g * f, blue: b * f, alpha: 1)
+        }
+    }
+
     /// The top bar gets the theme background. The System theme keeps Apple's bar.
-    static func paint(_ bar: UINavigationBar?) {
+    static func paint(_ bar: UINavigationBar?, _ background: UIColor = color(.background)) {
         let a = UINavigationBarAppearance()
         if !name.isEmpty {
             a.configureWithOpaqueBackground()
-            a.backgroundColor = color(.background)
+            a.backgroundColor = background
             a.shadowColor = .clear
             a.titleTextAttributes = [.foregroundColor: color(.text)]
             a.largeTitleTextAttributes = [.foregroundColor: color(.text)]
