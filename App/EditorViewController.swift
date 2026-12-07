@@ -284,7 +284,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         }
         io.async {
             let result = Result { try self.file.load() }
-            if case .success(let text) = result { Pinned.remember(self.file.url, text: text) } // the widget can show it
+            if case .success(let text) = result {
+                Pinned.remember(self.file.url, text: text) // the widget can show it
+                UserDefaults.standard.set(self.file.url.standardizedFileURL.path, forKey: "lastNote") // the next start opens it (`SceneDelegate`)
+            }
             DispatchQueue.main.async {
                 self.contentUnavailableConfiguration = nil
                 switch result {
@@ -987,7 +990,13 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         // Sidebar: the user chose another note in the list. This note is saved, so the next one can come.
         if (splitViewController as? SidebarController)?.proceed() == true { return }
         // A note opened from a link goes back to the note with the link.
-        if let nav = navigationController, nav.viewControllers.count > 1 { nav.setNavigationBarHidden(false, animated: false); nav.popViewController(animated: true); return }
+        if let nav = navigationController, nav.viewControllers.count > 1 {
+            nav.setNavigationBarHidden(false, animated: false)
+            nav.popViewController(animated: true)
+            if let below = nav.viewControllers.last as? EditorViewController { UserDefaults.standard.set(below.url.standardizedFileURL.path, forKey: "lastNote") }
+            return
+        }
+        UserDefaults.standard.removeObject(forKey: "lastNote") // back to the file list: the next start shows the list
         view.window?.layer.add(Slide.from(.fromLeft), forKey: nil)
         navigationController?.presentingViewController?.dismiss(animated: false)
     }

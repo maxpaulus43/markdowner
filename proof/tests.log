@@ -5,8 +5,8 @@ Resolve Package Graph
 
 
 Resolved source packages:
-  swift-markdown: https://github.com/swiftlang/swift-markdown @ 0.9.0
   cmark-gfm: https://github.com/swiftlang/swift-cmark.git @ 0.9.0
+  swift-markdown: https://github.com/swiftlang/swift-markdown @ 0.9.0
 
 ComputePackagePrebuildTargetDependencyGraph
 
@@ -50,22 +50,6 @@ GatherProvisioningInputs
 
 CreateBuildDescription
 
-ExecuteExternalTool /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -arch arm64 -isysroot /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -x c -c /dev/null
-
-ExecuteExternalTool /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc --version
-
-ExecuteExternalTool /Applications/Xcode-27.2.0.app/Contents/Developer/usr/bin/actool --print-asset-tag-combinations --output-format xml1 /Users/maxpaulus/c/markdowner/App/Assets.xcassets
-
-ExecuteExternalTool /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -isysroot /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -x c -c /dev/null
-
-ExecuteExternalTool /Applications/Xcode-27.2.0.app/Contents/Developer/usr/bin/actool --version --output-format xml1
-
-ExecuteExternalTool /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld -version_details
-
-ReadFileContents /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/share/docc/features.json
-
-Build description signature: 7a1b10a16a79b12c74421140619ff25d
-Build description path: /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/XCBuildData/7a1b10a16a79b12c74421140619ff25d.xcbuilddata
 ClangStatCache /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk /Users/maxpaulus/c/markdowner/build/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-6636dc27d5987ae8ce4688cdf207bdd4.sdkstatcache
     cd /Users/maxpaulus/c/markdowner/Markdowner.xcodeproj
     /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -o /Users/maxpaulus/c/markdowner/build/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-6636dc27d5987ae8ce4688cdf207bdd4.sdkstatcache
@@ -116,14 +100,6 @@ ProcessProductPackaging /Users/maxpaulus/c/markdowner/App/Markdowner.entitlement
     
     builtin-productPackagingUtility /Users/maxpaulus/c/markdowner/App/Markdowner.entitlements -entitlements -format xml -o /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent
 
-Ld /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex/MarkdownerWidget.debug.dylib normal (in target 'MarkdownerWidget' from project 'Markdowner')
-    cd /Users/maxpaulus/c/markdowner
-    /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios17.0-simulator -dynamiclib -isysroot /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -L/Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator -F/Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator -filelist /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget.LinkFileList -install_name @rpath/MarkdownerWidget.debug.dylib -Xlinker -rpath -Xlinker /usr/lib/swift -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -rpath -Xlinker @executable_path/../../Frameworks -Xlinker -dead_strip -Xlinker -object_path_lto -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -dependency_info -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget_dependency_info.dat -fapplication-extension -fobjc-link-runtime -L/Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget.swiftmodule -Xlinker -alias -Xlinker _NSExtensionMain -Xlinker ___debug_main_executable_dylib_entry_point -Xlinker -no_adhoc_codesign -o /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex/MarkdownerWidget.debug.dylib
-
-ProcessProductPackagingDER /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent.der (in target 'Markdowner' from project 'Markdowner')
-    cd /Users/maxpaulus/c/markdowner
-    /usr/bin/derq query -f xml -i /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent -o /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent.der --raw
-
 ProcessProductPackaging /Users/maxpaulus/c/markdowner/App/Markdowner.entitlements /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app-Simulated.xcent (in target 'Markdowner' from project 'Markdowner')
     cd /Users/maxpaulus/c/markdowner
     
@@ -137,6 +113,14 @@ ProcessProductPackaging /Users/maxpaulus/c/markdowner/App/Markdowner.entitlement
 }
     
     builtin-productPackagingUtility /Users/maxpaulus/c/markdowner/App/Markdowner.entitlements -entitlements -format xml -o /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app-Simulated.xcent
+
+Ld /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex/MarkdownerWidget.debug.dylib normal (in target 'MarkdownerWidget' from project 'Markdowner')
+    cd /Users/maxpaulus/c/markdowner
+    /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios17.0-simulator -dynamiclib -isysroot /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -L/Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator -F/Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator -filelist /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget.LinkFileList -install_name @rpath/MarkdownerWidget.debug.dylib -Xlinker -rpath -Xlinker /usr/lib/swift -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -rpath -Xlinker @executable_path/../../Frameworks -Xlinker -dead_strip -Xlinker -object_path_lto -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -dependency_info -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget_dependency_info.dat -fapplication-extension -fobjc-link-runtime -L/Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget.swiftmodule -Xlinker -alias -Xlinker _NSExtensionMain -Xlinker ___debug_main_executable_dylib_entry_point -Xlinker -no_adhoc_codesign -o /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex/MarkdownerWidget.debug.dylib
+
+ProcessProductPackagingDER /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent.der (in target 'Markdowner' from project 'Markdowner')
+    cd /Users/maxpaulus/c/markdowner
+    /usr/bin/derq query -f xml -i /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent -o /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app.xcent.der --raw
 
 ProcessProductPackagingDER /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app-Simulated.xcent /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.app-Simulated.xcent.der (in target 'Markdowner' from project 'Markdowner')
     cd /Users/maxpaulus/c/markdowner
@@ -168,9 +152,9 @@ Ld /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Mark
 ExtractAppIntentsMetadata (in target 'MarkdownerWidget' from project 'Markdowner')
     cd /Users/maxpaulus/c/markdowner
     /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name MarkdownerWidget --sdk-root /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk --xcode-version 27B52 --platform-family iOS --deployment-target 17.0 --bundle-identifier com.maxpaulus.Markdowner.Widget --output /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex --target-triple arm64-apple-ios17.0-simulator --binary-file /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex/MarkdownerWidget --dependency-file /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget_dependency_info.dat --stringsdata-file /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget.SwiftFileList --metadata-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/MarkdownerWidget.DependencyMetadataFileList --static-metadata-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/MarkdownerWidget.DependencyStaticMetadataFileList --swift-const-vals-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerWidget.build/Objects-normal/arm64/MarkdownerWidget.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
-2026-12-07 12:36:21.870 appintentsmetadataprocessor[22093:18825557] Starting App Intents metadata extraction
-2026-12-07 12:36:21.927 appintentsmetadataprocessor[22093:18825557] Writing Metadata.appintents
-2026-12-07 12:36:21.927 appintentsmetadataprocessor[22093:18825557] Metadata root: /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex/Metadata.appintents
+2026-12-07 12:49:46.261 appintentsmetadataprocessor[27841:18883478] Starting App Intents metadata extraction
+2026-12-07 12:49:46.316 appintentsmetadataprocessor[27841:18883478] Writing Metadata.appintents
+2026-12-07 12:49:46.316 appintentsmetadataprocessor[27841:18883478] Metadata root: /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/MarkdownerWidget.appex/Metadata.appintents
 
 SwiftEmitModule normal arm64 Emitting\ module\ for\ MarkdownerTests (in target 'MarkdownerTests' from project 'Markdowner')
 
@@ -243,13 +227,9 @@ ProcessInfoPlistFile /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-ip
 ExtractAppIntentsMetadata (in target 'Markdowner' from project 'Markdowner')
     cd /Users/maxpaulus/c/markdowner
     /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name Markdowner --sdk-root /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk --xcode-version 27B52 --platform-family iOS --deployment-target 17.0 --bundle-identifier com.maxpaulus.Markdowner --output /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app --target-triple arm64-apple-ios17.0-simulator --binary-file /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/Markdowner --dependency-file /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Objects-normal/arm64/Markdowner_dependency_info.dat --stringsdata-file /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Objects-normal/arm64/Markdowner.SwiftFileList --metadata-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.DependencyMetadataFileList --static-metadata-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Markdowner.DependencyStaticMetadataFileList --swift-const-vals-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/Markdowner.build/Objects-normal/arm64/Markdowner.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
-2026-12-07 12:36:22.247 appintentsmetadataprocessor[22113:18825690] Starting App Intents metadata extraction
-2026-12-07 12:36:22.302 appintentsmetadataprocessor[22113:18825690] Writing Metadata.appintents
-2026-12-07 12:36:22.302 appintentsmetadataprocessor[22113:18825690] Metadata root: /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/Metadata.appintents
-
-ProcessInfoPlistFile /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/Info.plist /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/empty-MarkdownerTests.plist (in target 'MarkdownerTests' from project 'Markdowner')
-    cd /Users/maxpaulus/c/markdowner
-    builtin-infoPlistUtility /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/empty-MarkdownerTests.plist -producttype com.apple.product-type.bundle.unit-test -expandbuildsettings -format binary -platform iphonesimulator -o /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/Info.plist
+2026-12-07 12:49:46.632 appintentsmetadataprocessor[27861:18883628] Starting App Intents metadata extraction
+2026-12-07 12:49:46.687 appintentsmetadataprocessor[27861:18883628] Writing Metadata.appintents
+2026-12-07 12:49:46.687 appintentsmetadataprocessor[27861:18883628] Metadata root: /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/Metadata.appintents
 
 SwiftDriverJobDiscovery normal arm64 Compiling MarkdownerTests.swift (in target 'MarkdownerTests' from project 'Markdowner')
 
@@ -261,6 +241,10 @@ Ld /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Mark
     cd /Users/maxpaulus/c/markdowner
     /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios17.0-simulator -bundle -isysroot /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -L/Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator -L/Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F/Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator -iframework /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -iframework /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -filelist /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/MarkdownerTests.LinkFileList -Xlinker -rpath -Xlinker /usr/lib/swift -Xlinker -rpath -Xlinker @loader_path -Xlinker -rpath -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/PackageFrameworks -Xlinker -rpath -Xlinker @loader_path/Frameworks -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -dead_strip -bundle_loader /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/Markdowner -Xlinker -object_path_lto -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/MarkdownerTests_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -dependency_info -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/MarkdownerTests_dependency_info.dat -fobjc-link-runtime -L/Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/MarkdownerTests.swiftmodule -Xlinker -needed_framework -Xlinker XCTest -framework XCTest -Xlinker -needed-lXCTestSwiftSupport -lXCTestSwiftSupport /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/Markdowner.debug.dylib -Xlinker -no_adhoc_codesign -o /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/MarkdownerTests
 
+ProcessInfoPlistFile /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/Info.plist /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/empty-MarkdownerTests.plist (in target 'MarkdownerTests' from project 'Markdowner')
+    cd /Users/maxpaulus/c/markdowner
+    builtin-infoPlistUtility /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/empty-MarkdownerTests.plist -producttype com.apple.product-type.bundle.unit-test -expandbuildsettings -format binary -platform iphonesimulator -o /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/Info.plist
+
 CopySwiftLibs /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest (in target 'MarkdownerTests' from project 'Markdowner')
     cd /Users/maxpaulus/c/markdowner
     builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/MarkdownerTests --scan-folder /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/Frameworks --scan-folder /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/PlugIns --scan-folder /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/SystemExtensions --scan-folder /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/Extensions --platform iphonesimulator --toolchain /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/Frameworks --strip-bitcode --scan-executable /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib --strip-bitcode-tool /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os
@@ -268,8 +252,8 @@ CopySwiftLibs /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesim
 ExtractAppIntentsMetadata (in target 'MarkdownerTests' from project 'Markdowner')
     cd /Users/maxpaulus/c/markdowner
     /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name MarkdownerTests --sdk-root /Applications/Xcode-27.2.0.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk --xcode-version 27B52 --platform-family iOS --deployment-target 17.0 --bundle-identifier com.maxpaulus.MarkdownerTests --output /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest --target-triple arm64-apple-ios17.0-simulator --binary-file /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest/MarkdownerTests --dependency-file /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/MarkdownerTests_dependency_info.dat --stringsdata-file /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/MarkdownerTests.SwiftFileList --metadata-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/MarkdownerTests.DependencyMetadataFileList --static-metadata-file-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/MarkdownerTests.DependencyStaticMetadataFileList --swift-const-vals-list /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/Markdowner.build/Debug-iphonesimulator/MarkdownerTests.build/Objects-normal/arm64/MarkdownerTests.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
-2026-12-07 12:36:22.687 appintentsmetadataprocessor[22122:18825760] Starting App Intents metadata extraction
-2026-12-07 12:36:22.739 appintentsmetadataprocessor[22122:18825760] Extracted no relevant App Intents symbols, skipping writing output
+2026-12-07 12:49:46.896 appintentsmetadataprocessor[27871:18883686] Starting App Intents metadata extraction
+2026-12-07 12:49:46.944 appintentsmetadataprocessor[27871:18883686] Extracted no relevant App Intents symbols, skipping writing output
 
 CodeSign /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerTests.xctest (in target 'MarkdownerTests' from project 'Markdowner')
     cd /Users/maxpaulus/c/markdowner
@@ -308,30 +292,30 @@ ValidateEmbeddedBinary /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-
     cd /Users/maxpaulus/c/markdowner
     /Applications/Xcode-27.2.0.app/Contents/Developer/usr/bin/embeddedBinaryValidationUtility /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/PlugIns/MarkdownerWidget.appex -signing-cert - -info-plist-path /Users/maxpaulus/c/markdowner/build/Build/Products/Debug-iphonesimulator/Markdowner.app/Info.plist
 
-PruneExplicitPrecompiledModules /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/ExplicitPrecompiledModules
-
 PruneExplicitPrecompiledModules /Users/maxpaulus/c/markdowner/build/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/ExplicitPrecompiledModules
 
 PruneExplicitPrecompiledModules /Users/maxpaulus/c/markdowner/build/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
 
-2026-12-07 12:36:52.246232-0800 Markdowner[22508:18829708] [API] cannot add handler to 0 from 0 - dropping
-2026-12-07 12:36:52.596736-0800 Markdowner[22508:18829708] [DocumentManager] Unable to get ISSymbol for UTI: com.apple.ios-simulator Error: Error Domain=com.apple.iconServices.symbol-error Code=-1 "Failed to find symbol using type id: com.apple.ios-simulator. Options: 1, strategy: 0" UserInfo={NSLocalizedDescription=Failed to find symbol using type id: com.apple.ios-simulator. Options: 1, strategy: 0}
-2026-12-07 12:36:52.616617-0800 Markdowner[22508:18830496] MDFILE notes folder: none
-Test Suite 'All tests' started at 2026-12-07 12:36:52.891.
-Test Suite 'MarkdownerTests.xctest' started at 2026-12-07 12:36:52.891.
-Test Suite 'EditorCommandTests' started at 2026-12-07 12:36:52.891.
+2026-12-07 12:50:08.599052-0800 Markdowner[28136:18886735] [API] cannot add handler to 0 from 0 - dropping
+2026-12-07 12:50:08.953803-0800 Markdowner[28136:18886735] [DocumentManager] Unable to get ISSymbol for UTI: com.apple.ios-simulator Error: Error Domain=com.apple.iconServices.symbol-error Code=-1 "Failed to find symbol using type id: com.apple.ios-simulator. Options: 1, strategy: 0" UserInfo={NSLocalizedDescription=Failed to find symbol using type id: com.apple.ios-simulator. Options: 1, strategy: 0}
+2026-12-07 12:50:08.987381-0800 Markdowner[28136:18887813] MDFILE notes folder: none
+Test Suite 'All tests' started at 2026-12-07 12:50:09.080.
+Test Suite 'MarkdownerTests.xctest' started at 2026-12-07 12:50:09.081.
+Test Suite 'EditorCommandTests' started at 2026-12-07 12:50:09.081.
 Test Case '-[MarkdownerTests.EditorCommandTests testButtons]' started.
-Test Case '-[MarkdownerTests.EditorCommandTests testButtons]' passed (0.003 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testButtons]' passed (0.004 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testEnterAfterDashesMakesASeparator]' started.
-Test Case '-[MarkdownerTests.EditorCommandTests testEnterAfterDashesMakesASeparator]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testEnterAfterDashesMakesASeparator]' passed (0.000 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testEnterContinuesLists]' started.
-Test Case '-[MarkdownerTests.EditorCommandTests testEnterContinuesLists]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testEnterContinuesLists]' passed (0.000 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testFuzzySearch]' started.
-Test Case '-[MarkdownerTests.EditorCommandTests testFuzzySearch]' passed (0.003 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testFuzzySearch]' passed (0.000 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testLinkedTodoBoxes]' started.
 Test Case '-[MarkdownerTests.EditorCommandTests testLinkedTodoBoxes]' passed (0.001 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testPictureFolderAndLink]' started.
-Test Case '-[MarkdownerTests.EditorCommandTests testPictureFolderAndLink]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testPictureFolderAndLink]' passed (0.000 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testSelectionDropsMarksAtItsEnds]' started.
 Test Case '-[MarkdownerTests.EditorCommandTests testSelectionDropsMarksAtItsEnds]' passed (0.004 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testShortcutsAreUnique]' started.
@@ -344,22 +328,22 @@ Test Case '-[MarkdownerTests.EditorCommandTests testTableMoveAndDelete]' started
 Test Case '-[MarkdownerTests.EditorCommandTests testTableMoveAndDelete]' passed (0.000 seconds).
 Test Case '-[MarkdownerTests.EditorCommandTests testWidgetLinesAndTick]' started.
 Test Case '-[MarkdownerTests.EditorCommandTests testWidgetLinesAndTick]' passed (0.001 seconds).
-Test Suite 'EditorCommandTests' passed at 2026-12-07 12:36:52.919.
-	 Executed 12 tests, with 0 failures (0 unexpected) in 0.024 (0.028) seconds
-Test Suite 'NoteFileTests' started at 2026-12-07 12:36:52.919.
+Test Suite 'EditorCommandTests' passed at 2026-12-07 12:50:09.106.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.021 (0.025) seconds
+Test Suite 'NoteFileTests' started at 2026-12-07 12:50:09.106.
 Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' started.
 Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' passed (0.006 seconds).
 Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' started.
 Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' passed (0.006 seconds).
 Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' started.
-Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' passed (0.004 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' passed (0.003 seconds).
 Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' started.
 Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' passed (0.004 seconds).
 Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' started.
-Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' passed (0.007 seconds).
-Test Suite 'NoteFileTests' passed at 2026-12-07 12:36:52.947.
+Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' passed (0.008 seconds).
+Test Suite 'NoteFileTests' passed at 2026-12-07 12:50:09.133.
 	 Executed 5 tests, with 0 failures (0 unexpected) in 0.027 (0.028) seconds
-Test Suite 'StylerTests' started at 2026-12-07 12:36:52.948.
+Test Suite 'StylerTests' started at 2026-12-07 12:50:09.134.
 Test Case '-[MarkdownerTests.StylerTests testBlockInsideListReservesHeight]' started.
 Test Case '-[MarkdownerTests.StylerTests testBlockInsideListReservesHeight]' passed (0.001 seconds).
 Test Case '-[MarkdownerTests.StylerTests testBlockMarkers]' started.
@@ -384,18 +368,18 @@ Test Case '-[MarkdownerTests.StylerTests testRenderRemovesMarkers]' started.
 Test Case '-[MarkdownerTests.StylerTests testRenderRemovesMarkers]' passed (0.001 seconds).
 Test Case '-[MarkdownerTests.StylerTests testRevealRangeCoversWholeElement]' started.
 Test Case '-[MarkdownerTests.StylerTests testRevealRangeCoversWholeElement]' passed (0.001 seconds).
-Test Suite 'StylerTests' passed at 2026-12-07 12:36:52.971.
-	 Executed 12 tests, with 0 failures (0 unexpected) in 0.021 (0.023) seconds
-Test Suite 'MarkdownerTests.xctest' passed at 2026-12-07 12:36:52.971.
-	 Executed 29 tests, with 0 failures (0 unexpected) in 0.072 (0.080) seconds
-Test Suite 'All tests' passed at 2026-12-07 12:36:52.971.
-	 Executed 29 tests, with 0 failures (0 unexpected) in 0.072 (0.081) seconds
-2026-12-07 12:36:53.250 xcodebuild[22028:18825190] [MT] IDETestOperationsObserverDebug: 29.864 elapsed -- Testing started completed.
-2026-12-07 12:36:53.250 xcodebuild[22028:18825190] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
-2026-12-07 12:36:53.250 xcodebuild[22028:18825190] [MT] IDETestOperationsObserverDebug: 29.864 sec, +29.864 sec -- end
+Test Suite 'StylerTests' passed at 2026-12-07 12:50:09.156.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.020 (0.023) seconds
+Test Suite 'MarkdownerTests.xctest' passed at 2026-12-07 12:50:09.157.
+	 Executed 29 tests, with 0 failures (0 unexpected) in 0.068 (0.076) seconds
+Test Suite 'All tests' passed at 2026-12-07 12:50:09.157.
+	 Executed 29 tests, with 0 failures (0 unexpected) in 0.068 (0.077) seconds
+2026-12-07 12:50:09.446 xcodebuild[27800:18883189] [MT] IDETestOperationsObserverDebug: 21.871 elapsed -- Testing started completed.
+2026-12-07 12:50:09.446 xcodebuild[27800:18883189] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-07 12:50:09.446 xcodebuild[27800:18883189] [MT] IDETestOperationsObserverDebug: 21.871 sec, +21.871 sec -- end
 
 Test session results, code coverage, and logs:
-	/Users/maxpaulus/c/markdowner/build/Logs/Test/Test-Markdowner-2026.12.07_12-36-20--0800.xcresult
+	/Users/maxpaulus/c/markdowner/build/Logs/Test/Test-Markdowner-2026.12.07_12-49-45--0800.xcresult
 
 ** TEST SUCCEEDED **
 

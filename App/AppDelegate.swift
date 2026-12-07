@@ -24,6 +24,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         window?.makeKeyAndVisible()
         if let url = options.urlContexts.first?.url { open(url) }
+        // The note that was open when the app stopped opens again. Off the main thread, as in `open`.
+        else if let last = UserDefaults.standard.string(forKey: "lastNote"), UserDefaults.standard.string(forKey: "openPath") == nil {
+            Pinned.queue.async {
+                guard let note = Pinned.url(last), FileManager.default.fileExists(atPath: note.path) || (try? note.checkResourceIsReachable()) == true else { return }
+                DispatchQueue.main.async { if self.sidebar?.shown == nil, self.browser.shown == nil { self.show(note) } }
+            }
+        }
         #if DEBUG
         // For screenshots and tests: -openPath /path/to/file.md
         if let path = UserDefaults.standard.string(forKey: "openPath") { show(URL(fileURLWithPath: path)) }
