@@ -26,6 +26,17 @@ final class MDTextView: UITextView {
         super.layoutSubviews()
         onLayout?()
     }
+
+    /// Apple's find bar opened (true) or closed (false).
+    var onFind: ((Bool) -> Void)?
+    override func findInteraction(_ interaction: UIFindInteraction, didBegin session: UIFindSession) {
+        super.findInteraction(interaction, didBegin: session)
+        onFind?(true)
+    }
+    override func findInteraction(_ interaction: UIFindInteraction, didEnd session: UIFindSession) {
+        super.findInteraction(interaction, didEnd: session)
+        onFind?(false)
+    }
 }
 
 /// Draws code backgrounds, quote bars, rules, list bullets and todo boxes for a paragraph.
@@ -95,6 +106,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private var overlayBlock: [String: Int] = [:]
     private var saveTimer: Timer?
     private var loaded = false
+    /// True while the find bar is open: the note shows as raw text (as with Live Preview off).
+    private var finding = false
     private var conflictShown = false
     private var dirty: (range: NSRange, delta: Int)?
     private var textSettings = Settings.textSignature
@@ -235,6 +248,12 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         textView.smartDashesType = .no
         textView.smartQuotesType = .no
         textView.isFindInteractionEnabled = true // Apple's find bar; `find(replace:)` opens it
+        textView.onFind = { [weak self] on in
+            guard let self, self.finding != on, Settings.livePreview else { return }
+            self.finding = on
+            self.rebuild()
+            self.placeOverlays()
+        }
         textView.onLayout = { [weak self] in self?.layoutOverlays() }
         textView.onPastePicture = { [weak self] in self?.pastePicture() }
         textView.translatesAutoresizingMaskIntoConstraints = false
@@ -287,7 +306,9 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     /// New theme, new block views, full restyle. For font size, dark mode and rotation changes.
     private func rebuild() {
         Look.reload()
-        let theme = Theme()
+        var theme = Theme()
+        // The find bar marks hits on the raw text. Tables, code, pictures and diagrams cover that text, so all is raw while the bar is open.
+        if finding { theme.livePreview = false; theme.richTables = false }
         view.backgroundColor = Look.color(.background)
         textView.backgroundColor = Look.color(.background)
         styler = MarkdownStyler(theme: theme)
@@ -803,7 +824,6 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     @objc private func findKey(_ k: UIKeyCommand) { find(replace: k.modifierFlags.contains(.alternate)) }
 
     /// Apple's find bar on the note text. It searches the raw markdown. Replace goes through the text view, so `protectTable` and the styler see each change.
-    // ponytail: a hit inside the hidden source of a table, a picture or a diagram has no visible mark; own search UI if that matters.
     private func find(replace: Bool) {
         guard loaded else { return }
         textView.becomeFirstResponder()

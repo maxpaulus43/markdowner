@@ -174,7 +174,7 @@ The share button at the top makes a PDF file, an HTML file or a Markdown file fr
 
 ## Find and replace
 
-The button with the lines at the top has **Find in Note** and **Find and Replace**. With a keyboard: Command-F and Option-Command-F.
+The button with the lines at the top has **Find in Note** and **Find and Replace**. With a keyboard: Command-F and Option-Command-F. While you search, the note shows its raw text, so you can see each hit.
 
 ## The keyboard bar
 
