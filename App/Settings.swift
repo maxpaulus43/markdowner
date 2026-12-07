@@ -17,7 +17,8 @@ enum Settings {
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
     /// iPad and Mac only (a Mac runs the iPad app).
-    static var sidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad && (d.object(forKey: "sidebar") as? Bool ?? true) }
+    /// Test of the sidebar on an iPhone: start with `-sidebarPhone YES`.
+    static var sidebar: Bool { (UIDevice.current.userInterfaceIdiom == .pad || d.bool(forKey: "sidebarPhone")) && (d.object(forKey: "sidebar") as? Bool ?? true) }
     /// Where a new picture goes. See `EditorCommands.pictureFolder`.
     static func pictureFolder(note: String) -> String {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
