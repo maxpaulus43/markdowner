@@ -282,7 +282,10 @@ private struct SidebarView: View {
                 Text("Cannot read the notes folder. \(problem)").font(.callout).foregroundStyle(.secondary).selectionDisabled()
                 Button("Try Again") { model.stamp += 1 }
             } else if root != nil, items.isEmpty, query.isEmpty {
-                Text("No notes in this folder.").font(.callout).foregroundStyle(.secondary).selectionDisabled()
+                // iOS gives apps an empty list for a folder on some network drives, with no error (see AGENTS.md). The Files browser can show it.
+                Text(root?.path.contains("/LiveFiles/") == true
+                     ? "iOS shows no files in this network drive folder. This is a known problem of iOS with some network drives. To open your notes, turn off Sidebar in Settings."
+                     : "No notes in this folder.").font(.callout).foregroundStyle(.secondary).selectionDisabled()
             }
             if query.trimmingCharacters(in: .whitespaces).isEmpty { Rows(entries: items, model: model) }
             else {
