@@ -16,6 +16,9 @@ enum Key {
         case .dismiss: return ("keyboard.chevron.compact.down", "", "Hide keyboard")
         case .cmd(let c):
             switch c {
+            case .find: return ("magnifyingglass", "", "Find in Note")
+            case .findReplace: return ("arrow.left.arrow.right", "", "Find and Replace")
+            case .sidebar: return ("sidebar.left", "", "Show or Hide Sidebar")
             case .bold: return ("bold", "", "Bold")
             case .italic: return ("italic", "", "Italic")
             case .strike: return ("strikethrough", "", "Strikethrough")
@@ -96,6 +99,10 @@ struct Shortcut {
         .init(input: "[", flags: .command, command: .outdent),
         .init(input: UIKeyCommand.inputUpArrow, flags: [.command, .alternate], command: .lineUp),
         .init(input: UIKeyCommand.inputDownArrow, flags: [.command, .alternate], command: .lineDown),
+        // App (`app`). They work with no cursor in the note too.
+        .init(input: "f", flags: .command, command: .find),
+        .init(input: "f", flags: [.command, .alternate], command: .findReplace),
+        .init(input: "s", flags: [.command, .alternate], command: .sidebar), // the same keys as in Apple Notes
         // Table. Return also goes to the next cell (not in this list).
         .init(input: "\t", flags: [], command: .cellRight, table: true),
         .init(input: "\t", flags: .shift, command: .cellLeft, table: true),
@@ -116,6 +123,9 @@ struct Shortcut {
         .init(input: "e", flags: [.control, .command], command: .alignCenter, table: true),
         .init(input: "r", flags: [.control, .command], command: .alignRight, table: true),
     ]
+
+    /// Commands that are not text edits. The editor has find (always, also in read only); `SidebarController` has the sidebar.
+    static let app: Set<Command> = [.find, .findReplace, .sidebar]
 
     /// The list with the user's changes from Settings. UserDefaults "shortcuts": command name to [modifier flags, key].
     static var current: [Shortcut] {

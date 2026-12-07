@@ -26,9 +26,9 @@ final class SidebarController: UISplitViewController {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Option-Command-S shows and hides the list (the same keys as in Apple Notes).
+    /// Option-Command-S shows and hides the list. The user can change the keys (`Shortcut.all`).
     override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(title: "Show or Hide Sidebar", action: #selector(toggleList), input: "s", modifierFlags: [.command, .alternate])]
+        Shortcut.current.filter { $0.command == .sidebar }.map { $0.keyCommand(#selector(toggleList)) }
     }
     @objc private func toggleList() {
         if displayMode == .secondaryOnly { show(.primary) } else { hide(.primary) }

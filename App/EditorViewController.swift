@@ -792,6 +792,9 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private func press(_ key: Key) {
         switch key {
         case .cmd(.photo): pickPhoto()
+        case .cmd(.find): find(replace: false)
+        case .cmd(.findReplace): find(replace: true)
+        case .cmd(.sidebar): break // `SidebarController` has this key
         case .cmd(let c):
             perform(EditorCommands.edit(c, in: textView.textStorage.string as NSString, selection: textView.selectedRange))
             // A new table: go straight into its first cell.
@@ -814,14 +817,12 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     /// Shortcuts for a physical keyboard. Only while the cursor is in the note text (a table cell of the table editor has its own, in `TableEditor`).
     override var keyCommands: [UIKeyCommand]? {
         // Find works with no cursor in the note too, and in read only (the system has Command-F only while the text view has the keyboard).
-        let find = [UIKeyCommand(title: "Find in Note", action: #selector(findKey), input: "f", modifierFlags: .command),
-                    UIKeyCommand(title: "Find and Replace", action: #selector(findKey), input: "f", modifierFlags: [.command, .alternate])]
+        let all = Shortcut.current
+        let find = all.filter { $0.command == .find || $0.command == .findReplace }.map { $0.keyCommand(#selector(shortcut)) }
         guard textView.isFirstResponder, !Settings.readOnly else { return find }
         let table = inTable // raw table text (Table Editor off)
-        return find + Shortcut.current.filter { !$0.table || table }.map { $0.keyCommand(#selector(shortcut)) }
+        return find + all.filter { !Shortcut.app.contains($0.command) && (!$0.table || table) }.map { $0.keyCommand(#selector(shortcut)) }
     }
-
-    @objc private func findKey(_ k: UIKeyCommand) { find(replace: k.modifierFlags.contains(.alternate)) }
 
     /// Apple's find bar on the note text. It searches the raw markdown. Replace goes through the text view, so `protectTable` and the styler see each change.
     private func find(replace: Bool) {

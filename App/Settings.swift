@@ -278,9 +278,13 @@ struct ShortcutsPage: View {
 
     var body: some View {
         List {
-            ForEach([false, true], id: \.self) { table in
-                Section(table ? "Table" : "Text") {
-                    ForEach(list.indices.filter { list[$0].table == table }, id: \.self) { i in
+            ForEach(["App", "Text", "Table"], id: \.self) { part in
+                Section(part) {
+                    ForEach(list.indices.filter { i in
+                        let app = Shortcut.app.contains(list[i].command)
+                        if list[i].command == .sidebar && !Settings.sidebar { return false }
+                        return part == "App" ? app : !app && list[i].table == (part == "Table")
+                    }, id: \.self) { i in
                         Button { clash = ""; editing = i } label: { LabeledContent(list[i].label, value: list[i].keys) }.tint(.primary)
                     }
                 }
