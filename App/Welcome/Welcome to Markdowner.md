@@ -18,6 +18,7 @@ To get this note again: **Settings → Show Welcome Guide**.
 - [Math](#math)
 - [Add a photo](#add-a-photo)
 - [Export](#export)
+- [Find and replace](#find-and-replace)
 - [The keyboard bar](#the-keyboard-bar)
 - [Where your notes are](#where-your-notes-are)
 
@@ -170,6 +171,10 @@ Tap the picture button on the bar above the keyboard. Pick a photo. The app save
 ## Export
 
 The share button at the top makes a PDF file, an HTML file or a Markdown file from the note. Then you can save it, print it or send it.
+
+## Find and replace
+
+The button with the lines at the top has **Find in Note** and **Find and Replace**. With a keyboard: Command-F and Option-Command-F.
 
 ## The keyboard bar
 

@@ -112,7 +112,11 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private lazy var doneButton = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.textView.resignFirstResponder() })
     private lazy var tocButton: UIBarButtonItem = {
         let b = UIBarButtonItem(image: UIImage(systemName: "list.bullet.indent"), menu: UIMenu(title: "Contents", children: [
-            UIDeferredMenuElement.uncached { [weak self] done in done(self?.tocActions() ?? []) }]))
+            UIDeferredMenuElement.uncached { [weak self] done in
+                var find = [UIAction(title: "Find in Note", image: UIImage(systemName: "magnifyingglass")) { _ in self?.find(replace: false) }]
+                if !Settings.readOnly { find.append(UIAction(title: "Find and Replace", image: UIImage(systemName: "arrow.left.arrow.right")) { _ in self?.find(replace: true) }) }
+                done([UIMenu(options: .displayInline, children: find)] + (self?.tocActions() ?? []))
+            }]))
         b.accessibilityLabel = "Table of contents"
         return b
     }()
@@ -230,6 +234,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 32, right: 12)
         textView.smartDashesType = .no
         textView.smartQuotesType = .no
+        textView.isFindInteractionEnabled = true // Apple's find bar; `find(replace:)` opens it
         textView.onLayout = { [weak self] in self?.layoutOverlays() }
         textView.onPastePicture = { [weak self] in self?.pastePicture() }
         textView.translatesAutoresizingMaskIntoConstraints = false
@@ -787,9 +792,22 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     /// Shortcuts for a physical keyboard. Only while the cursor is in the note text (a table cell of the table editor has its own, in `TableEditor`).
     override var keyCommands: [UIKeyCommand]? {
-        guard textView.isFirstResponder, !Settings.readOnly else { return nil }
+        // Find works with no cursor in the note too, and in read only (the system has Command-F only while the text view has the keyboard).
+        let find = [UIKeyCommand(title: "Find in Note", action: #selector(findKey), input: "f", modifierFlags: .command),
+                    UIKeyCommand(title: "Find and Replace", action: #selector(findKey), input: "f", modifierFlags: [.command, .alternate])]
+        guard textView.isFirstResponder, !Settings.readOnly else { return find }
         let table = inTable // raw table text (Table Editor off)
-        return Shortcut.current.filter { !$0.table || table }.map { $0.keyCommand(#selector(shortcut)) }
+        return find + Shortcut.current.filter { !$0.table || table }.map { $0.keyCommand(#selector(shortcut)) }
+    }
+
+    @objc private func findKey(_ k: UIKeyCommand) { find(replace: k.modifierFlags.contains(.alternate)) }
+
+    /// Apple's find bar on the note text. It searches the raw markdown. Replace goes through the text view, so `protectTable` and the styler see each change.
+    // ponytail: a hit inside the hidden source of a table, a picture or a diagram has no visible mark; own search UI if that matters.
+    private func find(replace: Bool) {
+        guard loaded else { return }
+        textView.becomeFirstResponder()
+        textView.findInteraction?.presentFindNavigator(showingReplace: replace && !Settings.readOnly)
     }
 
     @objc private func shortcut(_ k: UIKeyCommand) {
