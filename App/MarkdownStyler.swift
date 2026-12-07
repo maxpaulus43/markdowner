@@ -477,7 +477,7 @@ final class MarkdownStyler {
         case is InlineCode:
             guard let r = range(m) else { break }
             var c = ctx; c.mono = true
-            add(r, [.font: font(c), .backgroundColor: theme.codeBackground])
+            add(r, [.font: font(c), .backgroundColor: Look.codeFill])
             var n = 0
             while n < r.length / 2, u[r.location + n] == 96 { n += 1 }
             addSpan(reveal: r, markers: [NSRange(location: r.location, length: n), NSRange(location: NSMaxRange(r) - n, length: n)])

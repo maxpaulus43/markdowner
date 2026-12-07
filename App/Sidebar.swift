@@ -13,11 +13,12 @@ final class SidebarController: UISplitViewController {
         model.guarded = { [weak self] in self?.guarded($0, $1) }
         let list = SidebarView(model: model, open: { [weak self] in self?.open($0) })
         setViewController(UIHostingController(rootView: list), for: .primary)
+        paint()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.paint() }
         var text = UIContentUnavailableConfiguration.empty()
         text.text = "No Note"
         text.secondaryText = "Choose a note in the list."
         empty.contentUnavailableConfiguration = text
-        empty.view.backgroundColor = .systemBackground
         // Settings is in the header of a note. With no note open, the empty page has the button.
         let gear = UIBarButtonItem(image: UIImage(systemName: "gearshape"), primaryAction: UIAction { [weak self] _ in if let self { Settings.present(from: self) } })
         gear.accessibilityLabel = "Settings"
@@ -25,6 +26,16 @@ final class SidebarController: UISplitViewController {
         setViewController(empty, for: .secondary)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The list, its top bar and the empty page get the theme background.
+    private func paint() {
+        Look.reload()
+        let list = viewController(for: .primary)
+        list?.view.backgroundColor = Look.color(.background)
+        Look.paint(list?.navigationController?.navigationBar)
+        empty.view.backgroundColor = Look.color(.background)
+        Look.paint(empty.navigationController?.navigationBar)
+    }
 
     /// Option-Command-S shows and hides the list. The user can change the keys (`Shortcut.all`).
     override var keyCommands: [UIKeyCommand]? {
@@ -251,6 +262,7 @@ private struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden) // `SidebarController.paint` gives the color
         .modifier(SearchField(text: $query))
         .navigationTitle(root?.lastPathComponent ?? "Notes")
         .toolbar {

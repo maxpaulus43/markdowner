@@ -68,6 +68,36 @@ enum Look {
         return white < 0.5 ? .dark : .light
     }
 
+    /// The code background for text that the user can select. The selection highlight is below the text layer, so an opaque fill hides it.
+    /// This fill is 30 % opaque. On the note background it gives the same color as `color(.code)`.
+    static var codeFill: UIColor {
+        UIColor { t in
+            let rgb = { (color: UIColor) -> [CGFloat] in
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+                color.resolvedColor(with: t).getRed(&r, green: &g, blue: &b, alpha: nil)
+                return [r, g, b]
+            }
+            let c = rgb(color(.code)), b = rgb(color(.background))
+            let v = (0..<3).map { min(max((c[$0] - 0.7 * b[$0]) / 0.3, 0), 1) }
+            return UIColor(red: v[0], green: v[1], blue: v[2], alpha: 0.3)
+        }
+    }
+
+    /// The top bar gets the theme background. The System theme keeps Apple's bar.
+    static func paint(_ bar: UINavigationBar?) {
+        let a = UINavigationBarAppearance()
+        if !name.isEmpty {
+            a.configureWithOpaqueBackground()
+            a.backgroundColor = color(.background)
+            a.shadowColor = .clear
+            a.titleTextAttributes = [.foregroundColor: color(.text)]
+            a.largeTitleTextAttributes = [.foregroundColor: color(.text)]
+        }
+        bar?.standardAppearance = a
+        bar?.compactAppearance = a
+        bar?.scrollEdgeAppearance = name.isEmpty ? nil : a
+    }
+
     private static func load() -> [UIColor] {
         let hex = name == "Custom" ? custom : presets.first { $0.name == name }?.colors ?? []
         guard hex.count == Part.allCases.count else { return Part.allCases.map(\.system) }

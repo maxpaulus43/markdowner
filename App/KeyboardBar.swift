@@ -66,7 +66,7 @@ enum Key {
         if let symbol, let image = UIImage(systemName: symbol) { config.image = image } else {
             config.attributedTitle = AttributedString(text.isEmpty ? label : text, attributes: AttributeContainer([.font: UIFont.preferredFont(forTextStyle: .footnote)]))
         }
-        config.baseForegroundColor = .label
+        config.baseForegroundColor = Look.color(.text)
         config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
         let b = UIButton(configuration: config, primaryAction: UIAction { _ in press(self) })
         b.accessibilityLabel = label
@@ -182,7 +182,7 @@ final class KeyboardBar: UIInputView {
     init(keys: [Key] = KeyboardBar.textKeys, press: @escaping (Key) -> Void) {
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 46), inputViewStyle: .keyboard)
         autoresizingMask = .flexibleWidth
-        backgroundColor = .systemBackground // with a physical keyboard the bar has no keyboard behind it; the note must not show through
+        backgroundColor = Look.color(.background) // with a physical keyboard the bar has no keyboard behind it; the note must not show through
         let stack = UIStackView(arrangedSubviews: keys.map { k in
             let b = k.button(filled: false, press: press)
             b.widthAnchor.constraint(equalToConstant: 42).isActive = true

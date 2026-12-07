@@ -59,13 +59,17 @@ final class DecoratedFragment: NSTextLayoutFragment {
         let x = point.x - layoutFragmentFrame.minX, h = layoutFragmentFrame.height
         var rect = CGRect.zero, color = UIColor.clear
         switch decoration {
-        case .code: rect = CGRect(x: x, y: point.y, width: containerWidth, height: h); color = Look.color(.code)
+        case .code: rect = CGRect(x: x, y: point.y, width: containerWidth, height: h); color = Look.codeFill
         case .quote(let c): rect = CGRect(x: x + 5, y: point.y, width: 3, height: h); color = c
         case .rule: if ruleVisible { rect = CGRect(x: x + 5, y: point.y + h / 2 - 1, width: containerWidth - 10, height: 2); color = .systemGray3 }
         case nil: break
         }
         context.setFillColor(color.resolvedColor(with: .current).cgColor)
-        context.fill(rect)
+        // On whole pixels: the code fill is not opaque (`Look.codeFill`), so two paragraphs that overlap by a part of a pixel give a line.
+        var d = context.convertToDeviceSpace(rect).standardized
+        let top = d.minY.rounded(), bottom = d.maxY.rounded()
+        d.origin.y = top; d.size.height = bottom - top
+        context.fill(context.convertToUserSpace(d))
         super.draw(at: point, in: context)
 
         for m in maths {
@@ -311,6 +315,9 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         if finding { theme.livePreview = false; theme.richTables = false }
         view.backgroundColor = Look.color(.background)
         textView.backgroundColor = Look.color(.background)
+        Look.paint(navigationController?.navigationBar)
+        bar.backgroundColor = Look.color(.background)
+        panel.backgroundColor = Look.color(.background)
         styler = MarkdownStyler(theme: theme)
         host = BlockHost(styler: MarkdownStyler(theme: theme))
         host.baseURL = file.url.deletingLastPathComponent()
