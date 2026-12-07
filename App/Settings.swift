@@ -17,8 +17,8 @@ enum Settings {
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
     /// iPad and Mac only (a Mac runs the iPad app).
-    /// Test of the sidebar on an iPhone: start with `-sidebarPhone YES`.
-    static var sidebar: Bool { (UIDevice.current.userInterfaceIdiom == .pad || d.bool(forKey: "sidebarPhone")) && (d.object(forKey: "sidebar") as? Bool ?? true) }
+    /// On by default on the iPad and the Mac, off by default on the iPhone.
+    static var sidebar: Bool { d.object(forKey: "sidebar") == nil ? !Platform.isPhone : d.bool(forKey: "sidebar") }
     /// Where a new picture goes. See `EditorCommands.pictureFolder`.
     static func pictureFolder(note: String) -> String {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
@@ -237,7 +237,7 @@ struct SettingsView: View {
     @AppStorage("richTables") private var richTables = true
     @AppStorage("linkedTodos") private var linkedTodos = true
     @AppStorage("readOnly") private var readOnly = false
-    @AppStorage("sidebar") private var sidebar = true
+    @AppStorage("sidebar") private var sidebar = !Platform.isPhone
     @AppStorage("notesFolderName") private var folder = ""
     @AppStorage("pictureFolder") private var pictureFolder = 0
     @AppStorage("pictureFolderName") private var pictureFolderName = ""
@@ -279,12 +279,10 @@ struct SettingsView: View {
                 } footer: {
                     Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Now: \(folder)")
                 }
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    Section {
-                        Toggle("Sidebar", isOn: $sidebar)
-                    } footer: {
-                        Text("Experiment. The notes folder shows as a list next to the note. Close the app and open it again to see the change.")
-                    }
+                Section {
+                    Toggle("Sidebar", isOn: $sidebar)
+                } footer: {
+                    Text("Experiment. The notes folder shows as a list \(Platform.isPhone ? "that slides over the note" : "next to the note"). Close the app and open it again to see the change.")
                 }
                 Section {
                     Picker("New Pictures", selection: $pictureFolder) {

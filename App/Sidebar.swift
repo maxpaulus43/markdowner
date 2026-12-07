@@ -6,10 +6,17 @@ final class SidebarController: UISplitViewController {
     private var pending: (() -> Void)?
     private let model = SidebarModel()
     private let empty = UIViewController()
+    private var opened = false
 
     init() {
         super.init(style: .doubleColumn)
         preferredDisplayMode = .oneBesideSecondary
+        if Platform.isPhone {
+            // An iPhone is narrow, so a split view becomes one stack with no way to close the list.
+            // With a regular width it stays a split view, and the list is a drawer on top of the note (the owner, 2026-12-07).
+            traitOverrides.horizontalSizeClass = .regular
+            preferredSplitBehavior = .overlay
+        }
         model.guarded = { [weak self] in self?.guarded($0, $1) }
         let list = SidebarView(model: model, open: { [weak self] in self?.open($0) })
         setViewController(UIHostingController(rootView: list), for: .primary)
@@ -50,6 +57,9 @@ final class SidebarController: UISplitViewController {
         super.viewDidAppear(animated)
         let d = UserDefaults.standard
         if !d.bool(forKey: Onboarding.seenKey), d.string(forKey: "openPath") == nil, presentedViewController == nil { Onboarding.present(from: self) }
+        // iPhone: with no note to show, the first screen is the list.
+        if Platform.isPhone, !opened, shown == nil, d.string(forKey: "lastNote") == nil, d.string(forKey: "openPath") == nil { show(.primary) }
+        opened = true
     }
 
     /// The notes on screen: the note from the list, and on top of it the notes opened from links.
@@ -69,6 +79,7 @@ final class SidebarController: UISplitViewController {
         after {
             self.setViewController(UINavigationController(rootViewController: EditorViewController(url: url)), for: .secondary)
             self.show(.secondary)
+            if Platform.isPhone { self.hide(.primary) }
         }
     }
 

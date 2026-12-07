@@ -77,6 +77,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 enum Platform {
     /// The iPad app on a Mac with an Apple chip ("Designed for iPad").
     static let isMac = ProcessInfo.processInfo.isiOSAppOnMac
+    /// An iPhone: the sidebar is off by default, and it is a drawer on top of the note (`SidebarController`).
+    static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
 }
 
 /// The notes folder the user picked. Gives access to images next to the notes.
