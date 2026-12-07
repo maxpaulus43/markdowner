@@ -178,12 +178,24 @@ struct Entry: Hashable, Identifiable {
     }
 }
 
-private func notes(in folder: URL) async -> [Entry] {
+/// The notes and folders in a folder. `problem` is the error text when the app cannot read the folder.
+private func notes(in folder: URL) async -> (entries: [Entry], problem: String?) {
     // Off the main thread: a network drive can be slow.
     await Task.detached {
-        let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey], options: .skipsHiddenFiles)) ?? []
-        return all.compactMap(Entry.init).sorted {
-            $0.dir != $1.dir ? $0.dir : $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending
+        // Through the file coordinator: a folder of the Files app (network drive, iCloud Drive) loads its contents when the app asks this way.
+        // A plain read gave an empty list for a folder on a network drive on the owner's iPhone (2026-12-07).
+        var result: Result<[URL], Error> = .success([])
+        var failed: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: [], error: &failed) { url in
+            result = Result { try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey], options: .skipsHiddenFiles) }
+        }
+        if let failed { result = .failure(failed) }
+        switch result {
+        case .failure(let error): return ([], error.localizedDescription)
+        case .success(let all):
+            return (all.compactMap(Entry.init).sorted {
+                $0.dir != $1.dir ? $0.dir : $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending
+            }, nil)
         }
     }.value
 }
@@ -241,13 +253,14 @@ private struct SidebarView: View {
     @State private var root: URL?
     @State private var items: [Entry] = []
     @State private var picking = false
+    @State private var problem: String?
     @State private var query = ""
     @State private var docs: [Doc]?
     @State private var hits: [Hit] = []
 
     private func load() async {
         if root == nil { root = await Task.detached { NotesFolder.restore() }.value }
-        if let root { items = await notes(in: root) }
+        if let root { (items, problem) = await notes(in: root) }
         docs = nil // the search reads the folder again
     }
 
@@ -264,6 +277,13 @@ private struct SidebarView: View {
     var body: some View {
         List(selection: $model.selected) {
             if root == nil { Button("Choose Notes Folder…") { picking = true } }
+            // The app cannot read the folder (a network drive that is not connected, for example).
+            if let problem {
+                Text("Cannot read the notes folder. \(problem)").font(.callout).foregroundStyle(.secondary).selectionDisabled()
+                Button("Try Again") { model.stamp += 1 }
+            } else if root != nil, items.isEmpty, query.isEmpty {
+                Text("No notes in this folder.").font(.callout).foregroundStyle(.secondary).selectionDisabled()
+            }
             if query.trimmingCharacters(in: .whitespaces).isEmpty { Rows(entries: items, model: model) }
             else {
                 ForEach(hits) { hit in
@@ -400,6 +420,6 @@ private struct FolderRow: View {
                 }
         }
         .selectionDisabled() // a folder is not a note: a tap only opens and closes it
-        .task(id: "\(open) \(model.stamp)") { if open { items = await notes(in: entry.url) } }
+        .task(id: "\(open) \(model.stamp)") { if open { items = await notes(in: entry.url).entries } }
     }
 }
