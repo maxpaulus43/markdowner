@@ -17,7 +17,7 @@ enum Settings {
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
     /// iPad and Mac only (a Mac runs the iPad app).
-    static var sidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad && d.bool(forKey: "sidebar") }
+    static var sidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad && (d.object(forKey: "sidebar") as? Bool ?? true) }
     /// Where a new picture goes. See `EditorCommands.pictureFolder`.
     static func pictureFolder(note: String) -> String {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
@@ -181,7 +181,7 @@ struct SettingsView: View {
     @AppStorage("richTables") private var richTables = true
     @AppStorage("linkedTodos") private var linkedTodos = true
     @AppStorage("readOnly") private var readOnly = false
-    @AppStorage("sidebar") private var sidebar = false
+    @AppStorage("sidebar") private var sidebar = true
     @AppStorage("notesFolderName") private var folder = ""
     @AppStorage("pictureFolder") private var pictureFolder = 0
     @AppStorage("pictureFolderName") private var pictureFolderName = ""
