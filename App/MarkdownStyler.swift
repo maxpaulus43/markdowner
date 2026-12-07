@@ -428,7 +428,7 @@ final class MarkdownStyler {
                     // Todo: hide "- ", draw a box on top of "[ ]".
                     add(NSRange(location: r.location, length: box.location - r.location), Theme.hidden)
                     add(box, [.foregroundColor: UIColor.clear, .mdBullet: u[box.location + 1] == 32 ? "todo" : "done"])
-                    add(NSRange(location: NSMaxRange(box) - 1, length: 1), [.kern: 9])
+                    add(NSRange(location: NSMaxRange(box) - 1, length: 1), [.kern: 9 + theme.size * 0.25]) // room for the circle (1.35 x the text size)
                     // "x" is wider than " ". Without this the text of a ticked item starts more to the right.
                     if u[box.location + 1] != 32 { add(NSRange(location: box.location + 1, length: 1), [.kern: todoKern]) }
                     shown = NSRange(location: box.location, length: NSMaxRange(mk) - box.location)

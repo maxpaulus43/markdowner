@@ -84,7 +84,7 @@ final class DecoratedFragment: NSTextLayoutFragment {
         if b.kind == "dot" {
             let dot = "•" as NSString, attrs: [NSAttributedString.Key: Any] = [.font: b.font, .foregroundColor: Look.color(.text)]
             dot.draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - b.font.lineHeight) / 2), withAttributes: attrs)
-        } else if let image = UIImage(systemName: b.kind == "done" ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: b.font.pointSize * 1.15)) {
+        } else if let image = UIImage(systemName: b.kind == "done" ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: b.font.pointSize * 1.35)) {
             let tint = (b.kind == "done" ? Look.color(.accent) : .secondaryLabel).resolvedColor(with: .current)
             image.withTintColor(tint, renderingMode: .alwaysOriginal).draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - image.size.height) / 2))
         }
