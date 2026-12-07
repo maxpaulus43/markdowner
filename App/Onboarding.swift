@@ -7,11 +7,13 @@ enum Onboarding {
     static let sampleName = "Welcome to Markdowner.md"
 
     static func present(from vc: UIViewController) {
-        guard let browser = vc.view.window?.rootViewController as? BrowserController else { return }
+        let root = vc.view.window?.rootViewController
+        guard root is BrowserController || root is SidebarController else { return }
         weak var shown: UIViewController?
         let host = UIHostingController(rootView: OnboardingView { openSample in
             shown?.dismiss(animated: true) {
-                if openSample, let url = sampleNote() { browser.open(url) }
+                guard openSample, let url = sampleNote() else { return }
+                if let sidebar = root as? SidebarController { sidebar.open(url) } else { (root as? BrowserController)?.open(url) }
             }
         })
         shown = host

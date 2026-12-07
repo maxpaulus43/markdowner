@@ -26,6 +26,13 @@ final class SidebarController: UISplitViewController {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// First start: the welcome guide (the file browser does the same in `BrowserController.welcome`).
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        let d = UserDefaults.standard
+        if !d.bool(forKey: Onboarding.seenKey), d.string(forKey: "openPath") == nil, presentedViewController == nil { Onboarding.present(from: self) }
+    }
+
     /// The notes on screen: the note from the list, and on top of it the notes opened from links.
     private var editors: [EditorViewController] {
         let second = viewController(for: .secondary)
