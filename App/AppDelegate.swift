@@ -19,6 +19,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             Look.reload()
             self?.window?.overrideUserInterfaceStyle = Look.style
             self?.window?.tintColor = Look.color(.accent)
+            Look.paintMacWindows()
             self?.shareLook()
         }
         window?.makeKeyAndVisible()
@@ -57,6 +58,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// Ticks from the widget go into the file. Then an open note reads the file again.
     func sceneDidBecomeActive(_ scene: UIScene) {
         Pinned.store.set(Settings.linkedTodos, forKey: "linked")
+        Look.paintMacWindows()
         shareLook()
         DispatchQueue.global(qos: .utility).async {
             if Pinned.sync(Pinned.due, wait: 10) { DispatchQueue.main.async { NotificationCenter.default.post(name: Pinned.changed, object: nil) } }

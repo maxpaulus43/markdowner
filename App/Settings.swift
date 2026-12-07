@@ -98,6 +98,20 @@ enum Look {
         bar?.scrollEdgeAppearance = name.isEmpty ? nil : a
     }
 
+    /// Mac: the title bar of the window (the strip with the three dots) gets the theme background.
+    /// ponytail: an iPad app on a Mac has no API for this, so this goes to AppKit through the runtime. Remove it if Apple's review refuses it.
+    static func paintMacWindows() {
+        guard Platform.isMac, let app = (NSClassFromString("NSApplication") as? NSObject.Type)?.value(forKey: "sharedApplication") as? NSObject,
+              let windows = app.value(forKey: "windows") as? [NSObject], let nsColor = NSClassFromString("NSColor") as? NSObject.Type else { return }
+        let make = NSSelectorFromString("colorWithCGColor:")
+        for w in windows where w.responds(to: NSSelectorFromString("setTitlebarAppearsTransparent:")) && nsColor.responds(to: make) {
+            w.setValue(!name.isEmpty, forKey: "titlebarAppearsTransparent")
+            let part = name.isEmpty ? UIColor.systemBackground : color(.background)
+            let cg = part.resolvedColor(with: UITraitCollection(userInterfaceStyle: style == .unspecified ? UITraitCollection.current.userInterfaceStyle : style)).cgColor
+            if let c = nsColor.perform(make, with: cg)?.takeUnretainedValue() { w.setValue(c, forKey: "backgroundColor") }
+        }
+    }
+
     private static func load() -> [UIColor] {
         let hex = name == "Custom" ? custom : presets.first { $0.name == name }?.colors ?? []
         guard hex.count == Part.allCases.count else { return Part.allCases.map(\.system) }
