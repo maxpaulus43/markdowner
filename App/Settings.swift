@@ -16,6 +16,8 @@ enum Settings {
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
+    /// iPad and Mac only (a Mac runs the iPad app).
+    static var sidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad && d.bool(forKey: "sidebar") }
     /// Where a new picture goes. See `EditorCommands.pictureFolder`.
     static func pictureFolder(note: String) -> String {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
@@ -179,6 +181,7 @@ struct SettingsView: View {
     @AppStorage("richTables") private var richTables = true
     @AppStorage("linkedTodos") private var linkedTodos = true
     @AppStorage("readOnly") private var readOnly = false
+    @AppStorage("sidebar") private var sidebar = false
     @AppStorage("notesFolderName") private var folder = ""
     @AppStorage("pictureFolder") private var pictureFolder = 0
     @AppStorage("pictureFolderName") private var pictureFolderName = ""
@@ -219,6 +222,13 @@ struct SettingsView: View {
                     Text("Notes Folder")
                 } footer: {
                     Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Now: \(folder)")
+                }
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    Section {
+                        Toggle("Sidebar", isOn: $sidebar)
+                    } footer: {
+                        Text("Experiment. The notes folder shows as a list next to the note. Close the app and open it again to see the change.")
+                    }
                 }
                 Section {
                     Picker("New Pictures", selection: $pictureFolder) {

@@ -314,6 +314,21 @@ enum EditorCommands {
         }
         return NSRange(location: lo, length: hi - lo)
     }
+
+    /// Fuzzy match for the search of the sidebar. nil = no match. A lower number is a better match.
+    /// The query as one piece wins (0 and up, by its place). If not: its letters in sequence with gaps (100 and up, by the gaps).
+    static func fuzzy(_ query: String, in text: String) -> Int? {
+        let fold = { (s: String) in Array(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).filter { $0 != " " }) }
+        let q = fold(query), t = fold(text)
+        guard !q.isEmpty, q.count <= t.count else { return nil }
+        if let at = (0...(t.count - q.count)).first(where: { Array(t[$0..<($0 + q.count)]) == q }) { return at }
+        var i = 0, first = -1, last = 0
+        for (n, c) in t.enumerated() where i < q.count && c == q[i] {
+            if first < 0 { first = n }
+            last = n; i += 1
+        }
+        return i == q.count ? 100 + (last - first + 1 - q.count) : nil
+    }
 }
 
 /// A table as rows of cells. Reads and writes the markdown text. Used by the raw table commands and by the table editor.

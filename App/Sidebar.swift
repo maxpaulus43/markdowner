@@ -1,0 +1,348 @@
+import SwiftUI
+
+/// iPad and Mac: the notes folder as a list next to the note (model: Apple Notes).
+/// Experiment (2026-12-07). Settings toggle "Sidebar", default off. It takes the place of the file browser.
+final class SidebarController: UISplitViewController {
+    private var pending: (() -> Void)?
+    private let model = SidebarModel()
+    private let empty = UIViewController()
+
+    init() {
+        super.init(style: .doubleColumn)
+        preferredDisplayMode = .oneBesideSecondary
+        model.guarded = { [weak self] in self?.guarded($0, $1) }
+        let list = SidebarView(model: model, open: { [weak self] in self?.open($0) })
+        setViewController(UIHostingController(rootView: list), for: .primary)
+        var text = UIContentUnavailableConfiguration.empty()
+        text.text = "No Note"
+        text.secondaryText = "Choose a note in the list."
+        empty.contentUnavailableConfiguration = text
+        empty.view.backgroundColor = .systemBackground
+        // Settings is in the header of a note. With no note open, the empty page has the button.
+        let gear = UIBarButtonItem(image: UIImage(systemName: "gearshape"), primaryAction: UIAction { [weak self] _ in if let self { Settings.present(from: self) } })
+        gear.accessibilityLabel = "Settings"
+        empty.navigationItem.rightBarButtonItem = gear
+        setViewController(empty, for: .secondary)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// The notes on screen: the note from the list, and on top of it the notes opened from links.
+    private var editors: [EditorViewController] {
+        let second = viewController(for: .secondary)
+        return (second as? UINavigationController ?? second?.navigationController)?.viewControllers.compactMap { $0 as? EditorViewController } ?? []
+    }
+    var shown: EditorViewController? { editors.last }
+
+    /// The note on screen saves first. It calls `proceed` when its text is safe (`EditorViewController.leave`).
+    private func after(_ work: @escaping () -> Void) {
+        pending = work
+        if let shown { shown.close() } else { proceed() }
+    }
+
+    func open(_ url: URL) {
+        after {
+            self.setViewController(UINavigationController(rootViewController: EditorViewController(url: url)), for: .secondary)
+            self.show(.secondary)
+        }
+    }
+
+    @discardableResult func proceed() -> Bool {
+        guard let work = pending else { return false }
+        pending = nil
+        work()
+        return true
+    }
+
+    /// A rename moves the file. An open note would write to the old place again.
+    /// So a note that the change touches saves and closes first. `work(true)`: a note was closed.
+    private func guarded(_ url: URL, _ work: @escaping (Bool) -> Void) {
+        let path = url.standardizedFileURL.path + "/"
+        guard editors.contains(where: { ($0.url.standardizedFileURL.path + "/").hasPrefix(path) }) else { return work(false) }
+        after {
+            self.setViewController(self.empty, for: .secondary)
+            work(true)
+        }
+    }
+}
+
+/// One line of the list.
+struct Entry: Hashable, Identifiable {
+    let url: URL
+    let dir: Bool
+    var cloud = false // in iCloud, not on this device yet
+    var readable = true
+    var id: URL { url }
+    var name: String { dir ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent }
+
+    init?(_ url: URL) {
+        let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey])
+        dir = v?.isDirectory ?? url.hasDirectoryPath
+        guard dir || ["md", "markdown", "txt"].contains(url.pathExtension.lowercased()) else { return nil }
+        self.url = url
+        cloud = v?.ubiquitousItemDownloadingStatus == .notDownloaded
+        readable = v?.isReadable ?? true
+    }
+}
+
+@Observable final class SidebarModel {
+    var stamp = 0 // goes up after each change on disk: the lists read again
+    var selected: URL?
+    var prompt: String? // the title of the name question, while it shows
+    var name = ""
+    @ObservationIgnored var answer: (String) -> Void = { _ in } // stays after the question closes: the OK button reads it then
+    var error: String?
+    var guarded: (URL, @escaping (Bool) -> Void) -> Void = { $1(false) }
+
+    private func ask(_ title: String, _ start: String, _ action: @escaping (String) -> Void) {
+        name = start
+        answer = action
+        prompt = title
+    }
+
+    // ponytail: plain FileManager calls, no file coordinator. Add it when iCloud shows a stale list after a change.
+    private func run(_ work: @escaping () throws -> Void, then: @escaping () -> Void = {}) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try work() }
+            DispatchQueue.main.async {
+                self.stamp += 1
+                if case .failure(let e) = result { self.error = e.localizedDescription } else { then() }
+            }
+        }
+    }
+
+    func create(in folder: URL, dir: Bool) {
+        ask(dir ? "New Folder" : "New Note", "") { name in
+            let url = folder.appendingPathComponent(NotesFolder.fileName(name, ext: dir ? nil : "md"), isDirectory: dir)
+            self.run {
+                // The app never writes over a file.
+                if dir { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
+                else { try Data().write(to: url, options: .withoutOverwriting) }
+            } then: { if !dir { self.selected = url } }
+        }
+    }
+
+    func rename(_ entry: Entry) {
+        ask("Rename", entry.name) { name in
+            let new = entry.url.deletingLastPathComponent()
+                .appendingPathComponent(NotesFolder.fileName(name, ext: entry.dir ? nil : entry.url.pathExtension), isDirectory: entry.dir)
+            guard new.lastPathComponent != entry.url.lastPathComponent else { return }
+            self.guarded(entry.url) { wasOpen in
+                self.selected = nil
+                self.run { try FileManager.default.moveItem(at: entry.url, to: new) } // fails when the name is taken
+                    then: { if wasOpen, !entry.dir { self.selected = new } }
+            }
+        }
+    }
+}
+
+private func notes(in folder: URL) async -> [Entry] {
+    // Off the main thread: a network drive can be slow.
+    await Task.detached {
+        let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey], options: .skipsHiddenFiles)) ?? []
+        return all.compactMap(Entry.init).sorted {
+            $0.dir != $1.dir ? $0.dir : $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending
+        }
+    }.value
+}
+
+// MARK: - Search
+
+private struct Doc { let entry: Entry; let folder: String; let text: String }
+private struct Hit: Identifiable { let entry: Entry; let folder: String; let line: String; var id: URL { entry.url } }
+
+/// All notes and folders below the notes folder, with the note text.
+// ponytail: the whole text sits in memory and each search reads all of it. Stops at 5000 items, 1 MB a note.
+// Notes in iCloud that are not on the device have no text here. Make a real index when a folder is too large for this.
+private func index(_ root: URL) async -> [Doc] {
+    await Task.detached {
+        var docs: [Doc] = []
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey, .fileSizeKey]
+        let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        while let url = all?.nextObject() as? URL, docs.count < 5000, !Task.isCancelled {
+            guard let entry = Entry(url) else { continue }
+            let small = ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) <= 1_000_000
+            let text = entry.dir || entry.cloud || !small ? "" : (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            let folder = url.deletingLastPathComponent().standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count).drop { $0 == "/" }
+            docs.append(Doc(entry: entry, folder: String(folder), text: text))
+        }
+        return docs
+    }.value
+}
+
+/// Names first (fuzzy), then notes whose text has all the words.
+private func find(_ query: String, in docs: [Doc]) async -> [Hit] {
+    await Task.detached {
+        let fold: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        let words = query.split(separator: " ").map(String.init)
+        var hits: [(Int, Hit)] = []
+        for d in docs {
+            if Task.isCancelled { return [] }
+            if let score = EditorCommands.fuzzy(query, in: d.entry.name) {
+                hits.append((score, Hit(entry: d.entry, folder: d.folder, line: "")))
+            } else if let first = words.first, let r = d.text.range(of: first, options: fold),
+                      words.dropFirst().allSatisfy({ d.text.range(of: $0, options: fold) != nil }) {
+                let line = d.text[d.text.lineRange(for: r)].trimmingCharacters(in: .whitespacesAndNewlines)
+                hits.append((10_000, Hit(entry: d.entry, folder: d.folder, line: String(line.prefix(140)))))
+            }
+        }
+        return hits.sorted { $0.0 < $1.0 }.prefix(50).map(\.1)
+    }.value
+}
+
+// MARK: - Views
+
+private struct SidebarView: View {
+    @Bindable var model: SidebarModel
+    let open: (URL) -> Void
+    @AppStorage("notesFolderName") private var name = ""
+    @State private var root: URL?
+    @State private var items: [Entry] = []
+    @State private var picking = false
+    @State private var query = ""
+    @State private var docs: [Doc]?
+    @State private var hits: [Hit] = []
+
+    private func load() async {
+        if root == nil { root = await Task.detached { NotesFolder.restore() }.value }
+        if let root { items = await notes(in: root) }
+        docs = nil // the search reads the folder again
+    }
+
+    private func search() async {
+        let words = query.trimmingCharacters(in: .whitespaces)
+        guard let root, !words.isEmpty else { hits = []; return }
+        try? await Task.sleep(for: .milliseconds(200)) // wait for the end of the typing
+        if Task.isCancelled { return }
+        if docs == nil { docs = await index(root) }
+        let found = await find(words, in: docs ?? [])
+        if !Task.isCancelled { hits = found }
+    }
+
+    var body: some View {
+        List(selection: $model.selected) {
+            if root == nil { Button("Choose Notes Folder…") { picking = true } }
+            if query.trimmingCharacters(in: .whitespaces).isEmpty { Rows(entries: items, model: model) }
+            else {
+                ForEach(hits) { hit in
+                    if hit.entry.dir { FolderRow(entry: hit.entry, model: model) }
+                    else { NoteRow(entry: hit.entry, model: model, folder: hit.folder, line: hit.line) }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        // A plain text field, not `.searchable`: Apple's search controller crashes when the iPad app runs on a Mac
+        // (`_screenBasedFocusUnsupported` in `_UISearchPresentationController`, macOS 26.7, 2026-12-07).
+        .safeAreaInset(edge: .top) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search", text: $query).autocorrectionDisabled().textInputAutocapitalization(.never)
+                if !query.isEmpty {
+                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly).foregroundStyle(.secondary).buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(.quaternary, in: Capsule())
+            .padding(.horizontal, 16).padding(.bottom, 6)
+        }
+        .navigationTitle(root?.lastPathComponent ?? "Notes")
+        .toolbar {
+            ToolbarItem {
+                Menu("Add", systemImage: "plus") {
+                    if let root {
+                        Button("New Note", systemImage: "square.and.pencil") { model.create(in: root, dir: false) }
+                        Button("New Folder", systemImage: "folder.badge.plus") { model.create(in: root, dir: true) }
+                        Divider()
+                    }
+                    Button("Choose Notes Folder…", systemImage: "folder") { picking = true }
+                }
+            }
+        }
+        .onChange(of: model.selected) { _, url in if let url { open(url) } }
+        .task(id: model.stamp) { await load() }
+        .task(id: "\(query) \(model.stamp)") { await search() }
+        // The lists read again each time the app comes to the front.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in model.stamp += 1 }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+            guard case .success(let url) = result else { return }
+            name = url.lastPathComponent
+            Task {
+                await Task.detached { NotesFolder.save(url) }.value
+                root = url
+                model.stamp += 1
+            }
+        }
+        .alert(model.prompt ?? "", isPresented: Binding(get: { model.prompt != nil }, set: { if !$0 { model.prompt = nil } })) {
+            TextField("Name", text: $model.name)
+            Button("Cancel", role: .cancel) {}
+            Button("OK") { model.answer(model.name) }
+        }
+        .alert("That Did Not Work", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.error ?? "") }
+    }
+}
+
+private struct Rows: View {
+    let entries: [Entry]
+    let model: SidebarModel
+    var body: some View {
+        ForEach(entries) { entry in
+            if entry.dir { FolderRow(entry: entry, model: model) } else { NoteRow(entry: entry, model: model) }
+        }
+    }
+}
+
+private struct NoteRow: View {
+    let entry: Entry
+    let model: SidebarModel
+    var folder = ""
+    var line = ""
+
+    var body: some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name)
+                    if !line.isEmpty { Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    if !folder.isEmpty { Text(folder).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
+                }
+            } icon: { Image(systemName: "doc.text") }
+            Spacer()
+            // Not on this device yet: the note loads from iCloud when the user opens it.
+            if entry.cloud { Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary).accessibilityLabel("In iCloud") }
+        }
+        .opacity(entry.readable ? (entry.cloud ? 0.6 : 1) : 0.35)
+        .tag(entry.url)
+        .selectionDisabled(!entry.readable) // the app cannot read it: no tap
+        .contextMenu {
+            // New items go next to this note.
+            Button("New Note", systemImage: "square.and.pencil") { model.create(in: entry.url.deletingLastPathComponent(), dir: false) }
+            Button("New Folder", systemImage: "folder.badge.plus") { model.create(in: entry.url.deletingLastPathComponent(), dir: true) }
+            Button("Rename", systemImage: "pencil") { model.rename(entry) }
+        }
+    }
+}
+
+/// A folder reads its contents when the user opens it.
+private struct FolderRow: View {
+    let entry: Entry
+    let model: SidebarModel
+    @State private var open = false
+    @State private var items: [Entry] = []
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) { Rows(entries: items, model: model) } label: {
+            Label(entry.name, systemImage: "folder")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation { open.toggle() } }
+                .contextMenu {
+                    Button("New Note", systemImage: "square.and.pencil") { open = true; model.create(in: entry.url, dir: false) }
+                    Button("New Folder", systemImage: "folder.badge.plus") { open = true; model.create(in: entry.url, dir: true) }
+                    Button("Rename", systemImage: "pencil") { model.rename(entry) }
+                }
+        }
+        .selectionDisabled() // a folder is not a note: a tap only opens and closes it
+        .task(id: "\(open) \(model.stamp)") { if open { items = await notes(in: entry.url) } }
+    }
+}

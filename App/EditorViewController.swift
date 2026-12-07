@@ -181,10 +181,12 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // A wide window (iPad, Mac): the text stays a column in the middle. Long lines are hard to read.
-        let side = max(12, ((textView.bounds.width - 760 * Settings.textScale) / 2).rounded())
-        if textView.textContainerInset.left != side {
-            textView.textContainerInset.left = side
-            textView.textContainerInset.right = side
+        // The sidebar lies on top of the left part of the note. The safe area tells how much.
+        let safe = textView.safeAreaInsets
+        let side = max(12, ((textView.bounds.width - safe.left - safe.right - 760 * Settings.textScale) / 2).rounded())
+        if textView.textContainerInset.left != side + safe.left || textView.textContainerInset.right != side + safe.right {
+            textView.textContainerInset.left = side + safe.left
+            textView.textContainerInset.right = side + safe.right
             placeOverlays()
         }
         guard let end = keyboardEnd, let screen = view.window?.windowScene?.screen else { return }
@@ -201,14 +203,18 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         navigationItem.largeTitleDisplayMode = .never
         let close = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: UIAction { [weak self] _ in self?.close() })
         close.accessibilityLabel = "Notes"
-        navigationItem.leftBarButtonItem = close
+        // In the sidebar layout the list is the way back. A note opened from a link keeps its back button.
+        let inSidebar = splitViewController is SidebarController && navigationController?.viewControllers.first === self
+        if !inSidebar { navigationItem.leftBarButtonItem = close }
         navigationItem.rightBarButtonItems = [settingsButton, tocButton, shareButton]
 
         // Swipe from the left edge = back button.
         let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwipe))
         edge.edges = .left
-        view.addGestureRecognizer(edge)
-        textView.panGestureRecognizer.require(toFail: edge)
+        if !inSidebar {
+            view.addGestureRecognizer(edge)
+            textView.panGestureRecognizer.require(toFail: edge)
+        }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tappedText))
         tap.delegate = self
         textView.addGestureRecognizer(tap)
@@ -244,10 +250,15 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.rebuild() }
 
         rebuild()
+        // A slow file (iCloud download, network drive) shows a spinner. A fast one shows no flash.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            if let self, !self.loaded, self.presentedViewController == nil { self.contentUnavailableConfiguration = UIContentUnavailableConfiguration.loading() }
+        }
         io.async {
             let result = Result { try self.file.load() }
             if case .success(let text) = result { Pinned.remember(self.file.url, text: text) } // the widget can show it
             DispatchQueue.main.async {
+                self.contentUnavailableConfiguration = nil
                 switch result {
                 case .success(let text):
                     self.loaded = true; self.applyReadOnly(); self.setText(text)
@@ -561,7 +572,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     private var headerChanging = false
     private func hideHeader(_ hidden: Bool) {
-        guard !headerChanging, let nav = navigationController, nav.isNavigationBarHidden != hidden else { return }
+        // A Mac has the room: the header stays.
+        guard !headerChanging, !(hidden && ProcessInfo.processInfo.isiOSAppOnMac), let nav = navigationController, nav.isNavigationBarHidden != hidden else { return }
         // The change moves the text, and that calls `scrollViewDidScroll` again. Without this flag the two call each other with no end.
         headerChanging = true
         defer { headerChanging = false }
@@ -926,6 +938,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     /// Leaves the editor, with any alert on top of it.
     private func leave() {
+        // Sidebar: the user chose another note in the list. This note is saved, so the next one can come.
+        if (splitViewController as? SidebarController)?.proceed() == true { return }
         // A note opened from a link goes back to the note with the link.
         if let nav = navigationController, nav.viewControllers.count > 1 { nav.setNavigationBarHidden(false, animated: false); nav.popViewController(animated: true); return }
         view.window?.layer.add(Slide.from(.fromLeft), forKey: nil)
@@ -933,7 +947,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     /// Back button. Saves first. Never traps the user when the drive is slow or the save fails.
-    private func close() {
+    func close() {
         textView.resignFirstResponder()
         var finished = false
         save(closing: true) { [weak self] ok in

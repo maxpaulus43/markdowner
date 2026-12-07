@@ -1,6 +1,39 @@
-	 Executed 11 tests, with 0 failures (0 unexpected) in 0.026 (0.030) seconds
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.026 (0.027) seconds
-	 Executed 12 tests, with 0 failures (0 unexpected) in 0.020 (0.023) seconds
-	 Executed 28 tests, with 0 failures (0 unexpected) in 0.072 (0.080) seconds
-	 Executed 28 tests, with 0 failures (0 unexpected) in 0.072 (0.081) seconds
-** TEST SUCCEEDED **
+Test Case '-[MarkdownerTests.EditorCommandTests testButtons]' passed (0.005 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testEnterAfterDashesMakesASeparator]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testEnterContinuesLists]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testFuzzySearch]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testLinkedTodoBoxes]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testPictureFolderAndLink]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testSelectionDropsMarksAtItsEnds]' passed (0.004 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testShortcutsAreUnique]' passed (0.008 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testTableCommands]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testTableModelRoundTrip]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testTableMoveAndDelete]' passed (0.000 seconds).
+Test Case '-[MarkdownerTests.EditorCommandTests testWidgetLinesAndTick]' passed (0.001 seconds).
+Test Suite 'EditorCommandTests' passed at 2026-12-07 10:31:14.393.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.023 (0.027) seconds
+Test Case '-[MarkdownerTests.NoteFileTests testBothChangedIsConflict]' passed (0.030 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testKeepBoth]' passed (0.005 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testNoChange]' passed (0.003 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testOtherDeviceChangedAndNoLocalEditsReloads]' passed (0.003 seconds).
+Test Case '-[MarkdownerTests.NoteFileTests testSaveNeverOverwritesOtherDevice]' passed (0.005 seconds).
+Test Suite 'NoteFileTests' passed at 2026-12-07 10:31:14.440.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.046 (0.047) seconds
+Test Case '-[MarkdownerTests.StylerTests testBlockInsideListReservesHeight]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testBlockMarkers]' passed (0.002 seconds).
+Test Case '-[MarkdownerTests.StylerTests testBulletsAndTodoBoxes]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testCodeBlockIsABlockWithColors]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testHeadingsForContents]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testIncrementalUpdateMatchesFullStyle]' passed (0.008 seconds).
+Test Case '-[MarkdownerTests.StylerTests testInlineMarkers]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testMath]' passed (0.002 seconds).
+Test Case '-[MarkdownerTests.StylerTests testOffsetsWithNonASCIIAndSecondLine]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testOverlayBlocks]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testRenderRemovesMarkers]' passed (0.001 seconds).
+Test Case '-[MarkdownerTests.StylerTests testRevealRangeCoversWholeElement]' passed (0.001 seconds).
+Test Suite 'StylerTests' passed at 2026-12-07 10:31:14.461.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.018 (0.021) seconds
+Test Suite 'MarkdownerTests.xctest' passed at 2026-12-07 10:31:14.461.
+	 Executed 29 tests, with 0 failures (0 unexpected) in 0.087 (0.095) seconds
+Test Suite 'All tests' passed at 2026-12-07 10:31:14.462.
+	 Executed 29 tests, with 0 failures (0 unexpected) in 0.087 (0.096) seconds

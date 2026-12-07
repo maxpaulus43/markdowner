@@ -7,11 +7,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {}
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let browser = BrowserController()
+    private let sidebar = Settings.sidebar ? SidebarController() : nil // read one time: a change needs a new start
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         window = UIWindow(windowScene: scene)
-        window?.rootViewController = browser
+        window?.rootViewController = sidebar ?? browser
         window?.overrideUserInterfaceStyle = Look.style
         window?.tintColor = Look.color(.accent)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -24,7 +25,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = options.urlContexts.first?.url { open(url) }
         #if DEBUG
         // For screenshots and tests: -openPath /path/to/file.md
-        if let path = UserDefaults.standard.string(forKey: "openPath") { browser.open(URL(fileURLWithPath: path)) }
+        if let path = UserDefaults.standard.string(forKey: "openPath") { show(URL(fileURLWithPath: path)) }
         #endif
     }
 
@@ -32,14 +33,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = contexts.first?.url { open(url) }
     }
 
+    private func show(_ url: URL) {
+        if let sidebar { sidebar.open(url) } else { browser.open(url) }
+    }
+
     /// A file, or `markdowner://pinned` from the widget: the note that the widget shows.
     private func open(_ url: URL) {
-        guard url.scheme == "markdowner" else { return browser.open(url) }
+        guard url.scheme == "markdowner" else { return show(url) }
         // Off the main thread: a bookmark to a network drive can wait a long time for the drive.
         let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value
         Pinned.queue.async {
             guard let path = path ?? Pinned.note(nil)?.path, let note = Pinned.url(path) else { return }
-            DispatchQueue.main.async { if (self.browser.shown as? EditorViewController)?.url.standardizedFileURL.path != note.standardizedFileURL.path { self.browser.open(note) } }
+            DispatchQueue.main.async { if (self.sidebar?.shown ?? self.browser.shown as? EditorViewController)?.url.standardizedFileURL.path != note.standardizedFileURL.path { self.show(note) } }
         }
     }
 
@@ -64,12 +69,25 @@ enum NotesFolder {
     private static let key = "notesFolder"
 
     static func restore() -> URL? {
+        #if DEBUG
+        // For screenshots of the sidebar: -notesPath /folder
+        if let path = UserDefaults.standard.string(forKey: "notesPath") { return URL(fileURLWithPath: path) }
+        #endif
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale),
               url.startAccessingSecurityScopedResource() else { return nil } // access stays open while the app runs
         if stale { save(url) }
         return url
+    }
+
+    /// The name the user typed, as a file name. "/" and ":" cannot be in a file name. An empty name becomes Untitled.
+    static func fileName(_ typed: String, ext: String?) -> String {
+        var name = typed.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        while name.hasPrefix(".") { name.removeFirst() }
+        if name.isEmpty { name = "Untitled" }
+        if let ext, !ext.isEmpty, !name.lowercased().hasSuffix("." + ext.lowercased()) { name += "." + ext }
+        return name
     }
 
     static func save(_ url: URL) {
@@ -167,12 +185,7 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
         alert.addTextField { $0.placeholder = "Untitled"; $0.autocapitalizationType = .sentences; $0.clearButtonMode = .whileEditing }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in importHandler(nil, .none) })
         let create = UIAlertAction(title: "Create", style: .default) { _ in
-            // "/" and ":" cannot be in a file name. An empty name becomes Untitled.
-            var name = (alert.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            while name.hasPrefix(".") { name.removeFirst() }
-            if name.isEmpty { name = "Untitled" }
-            if !name.lowercased().hasSuffix(".md") { name += ".md" }
+            let name = NotesFolder.fileName(alert.textFields?.first?.text ?? "", ext: "md")
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             do { try Data().write(to: url); importHandler(url, .move) } catch { importHandler(nil, .none) }
         }

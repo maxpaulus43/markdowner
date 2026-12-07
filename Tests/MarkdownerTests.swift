@@ -327,4 +327,14 @@ final class EditorCommandTests: XCTestCase {
         // The line is gone: no change.
         XCTAssertNil(Pinned.toggled(note, line: 2, expect: "- [ ] Eggs", linked: false))
     }
+
+    func testFuzzySearch() {
+        XCTAssertEqual(EditorCommands.fuzzy("pan", in: "Pancakes"), 0)
+        XCTAssertEqual(EditorCommands.fuzzy("CAKE", in: "Pancakes"), 3)
+        XCTAssertEqual(EditorCommands.fuzzy("pck", in: "Pancakes"), 103) // p, c, k with 3 other letters between them
+        XCTAssertEqual(EditorCommands.fuzzy("big tab", in: "Big table"), 0)
+        XCTAssertEqual(EditorCommands.fuzzy("cafe", in: "Café"), 0)
+        XCTAssertNil(EditorCommands.fuzzy("xyz", in: "Pancakes"))
+        XCTAssertNil(EditorCommands.fuzzy("", in: "Pancakes"))
+    }
 }
