@@ -28,8 +28,17 @@ enum Settings {
 
     static var licenses: String { Bundle.main.url(forResource: "Licenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 
+    /// Posted when the Settings sheet is gone. `SceneDelegate` then applies the Sidebar switch.
+    static let closed = Notification.Name("SettingsClosed")
+    private final class Host: UIHostingController<SettingsView> {
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if isBeingDismissed { NotificationCenter.default.post(name: Settings.closed, object: nil) }
+        }
+    }
+
     static func present(from vc: UIViewController) {
-        let host = UIHostingController(rootView: SettingsView(showGuide: { [weak vc] in
+        let host = Host(rootView: SettingsView(showGuide: { [weak vc] in
             vc?.dismiss(animated: true) { if let vc { Onboarding.present(from: vc) } }
         }))
         vc.present(host, animated: true)
@@ -282,7 +291,7 @@ struct SettingsView: View {
                 Section {
                     Toggle("Sidebar", isOn: $sidebar)
                 } footer: {
-                    Text("Experiment. The notes folder shows as a list \(Platform.isPhone ? "that slides over the note" : "next to the note"). Close the app and open it again to see the change.")
+                    Text("Experiment. The notes folder shows as a list \(Platform.isPhone ? "that slides over the note" : "next to the note"). The change shows when you close Settings.")
                 }
                 Section {
                     Picker("New Pictures", selection: $pictureFolder) {

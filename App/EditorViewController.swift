@@ -987,6 +987,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     /// Leaves the editor, with any alert on top of it.
     private func leave() {
+        // The Sidebar switch changed: the note is saved, `SceneDelegate` makes the new main screen and opens the note again.
+        if let onLeave { self.onLeave = nil; return onLeave() }
         // Sidebar: the user chose another note in the list. This note is saved, so the next one can come.
         if (splitViewController as? SidebarController)?.proceed() == true { return }
         // A note opened from a link goes back to the note with the link.
@@ -1019,6 +1021,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     var url: URL { file.url }
+    /// Runs one time in place of the normal way out of the note, after the save of `close`.
+    var onLeave: (() -> Void)?
 
     /// The home screen widget shows this note, or stops to show it.
     private func pin(_ on: Bool) {

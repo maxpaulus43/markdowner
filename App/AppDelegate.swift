@@ -7,7 +7,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {}
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let browser = BrowserController()
-    private let sidebar = Settings.sidebar ? SidebarController() : nil // read one time: a change needs a new start
+    private var sidebar = Settings.sidebar ? SidebarController() : nil // `applySidebar` changes it
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -22,6 +22,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             Look.paintMacWindows()
             self?.shareLook()
         }
+        NotificationCenter.default.addObserver(forName: Settings.closed, object: nil, queue: .main) { [weak self] _ in self?.applySidebar() }
         window?.makeKeyAndVisible()
         if let url = options.urlContexts.first?.url { open(url) }
         // The note that was open when the app stopped opens again. Off the main thread, as in `open`.
@@ -39,6 +40,23 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         if let url = contexts.first?.url { open(url) }
+    }
+
+    /// The Sidebar switch of Settings, when the Settings sheet closes: the open note saves, the main screen changes, the note opens again.
+    private func applySidebar() {
+        guard Settings.sidebar != (sidebar != nil), let window else { return }
+        let editor = sidebar?.shown ?? browser.shown?.navigationController?.viewControllers.last as? EditorViewController
+        // Not while a different sheet is up (the welcome guide, an alert): the next time Settings closes does it.
+        var top = window.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        guard top === window.rootViewController || (editor != nil && top === editor?.navigationController) else { return }
+        let swap = {
+            self.browser.dismiss(animated: false) // the note that the file browser shows
+            self.sidebar = Settings.sidebar ? SidebarController() : nil
+            window.rootViewController = self.sidebar ?? self.browser
+            if let note = editor?.url { DispatchQueue.main.async { self.show(note) } }
+        }
+        if let editor { editor.onLeave = swap; editor.close() } else { swap() }
     }
 
     private func show(_ url: URL) {
