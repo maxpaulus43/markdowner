@@ -423,12 +423,14 @@ final class MarkdownStyler {
                 while lineStart > 0, u[lineStart - 1] != 10, u[lineStart - 1] != 13 { lineStart -= 1 }
                 // The part of the marker that stays visible. It sets the indent of wrapped lines.
                 var shown = mk
+                // The circle of a todo item is larger than the text: more room after the box, and a gap below the line so two circles do not touch.
+                let todo = theme.livePreview && box.location != NSNotFound, todoGap = 9 + theme.size * 0.25
                 add(mk, [.foregroundColor: theme.quote])
-                if theme.livePreview, box.location != NSNotFound {
+                if todo {
                     // Todo: hide "- ", draw a box on top of "[ ]".
                     add(NSRange(location: r.location, length: box.location - r.location), Theme.hidden)
                     add(box, [.foregroundColor: UIColor.clear, .mdBullet: u[box.location + 1] == 32 ? "todo" : "done"])
-                    add(NSRange(location: NSMaxRange(box) - 1, length: 1), [.kern: 9 + theme.size * 0.25]) // room for the circle (1.35 x the text size)
+                    add(NSRange(location: NSMaxRange(box) - 1, length: 1), [.kern: todoGap])
                     // "x" is wider than " ". Without this the text of a ticked item starts more to the right.
                     if u[box.location + 1] != 32 { add(NSRange(location: box.location + 1, length: 1), [.kern: todoKern]) }
                     shown = NSRange(location: box.location, length: NSMaxRange(mk) - box.location)
@@ -439,7 +441,8 @@ final class MarkdownStyler {
                 let indent = indentCache[prefix] ?? (prefix as NSString).size(withAttributes: [.font: theme.font()]).width
                 indentCache[prefix] = indent
                 let ps = NSMutableParagraphStyle()
-                ps.headIndent = indent + (shown.location == mk.location ? 0 : 9); ps.lineSpacing = theme.lineGap
+                ps.headIndent = indent + (shown.location == mk.location ? 0 : todo ? todoGap : 9); ps.lineSpacing = theme.lineGap
+                if todo { ps.paragraphSpacing = theme.size * 0.3 }
                 add(r, [.paragraphStyle: ps])
             }
             for child in item.children { visit(child, ctx) }
