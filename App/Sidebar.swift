@@ -72,12 +72,16 @@ struct Entry: Hashable, Identifiable {
     var cloud = false // in iCloud, not on this device yet
     var readable = true
     var id: URL { url }
-    var name: String { dir ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent }
+    static let types = ["md", "markdown", "txt"]
+    /// The name in the list: with the extension (the owner, 2026-12-07).
+    var name: String { url.lastPathComponent }
+    /// The name for the search: no extension. If not, "md" finds each note.
+    var stem: String { dir ? name : url.deletingPathExtension().lastPathComponent }
 
     init?(_ url: URL) {
         let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey])
         dir = v?.isDirectory ?? url.hasDirectoryPath
-        guard dir || ["md", "markdown", "txt"].contains(url.pathExtension.lowercased()) else { return nil }
+        guard dir || Entry.types.contains(url.pathExtension.lowercased()) else { return nil }
         self.url = url
         cloud = v?.ubiquitousItemDownloadingStatus == .notDownloaded
         readable = v?.isReadable ?? true
@@ -123,8 +127,10 @@ struct Entry: Hashable, Identifiable {
 
     func rename(_ entry: Entry) {
         ask("Rename", entry.name) { name in
+            // The user can type a new extension (.md, .markdown, .txt). A name with no such extension keeps the old one.
+            let typed = Entry.types.contains((name as NSString).pathExtension.lowercased())
             let new = entry.url.deletingLastPathComponent()
-                .appendingPathComponent(NotesFolder.fileName(name, ext: entry.dir ? nil : entry.url.pathExtension), isDirectory: entry.dir)
+                .appendingPathComponent(NotesFolder.fileName(name, ext: entry.dir || typed ? nil : entry.url.pathExtension), isDirectory: entry.dir)
             guard new.lastPathComponent != entry.url.lastPathComponent else { return }
             self.guarded(entry.url) { wasOpen in
                 self.selected = nil
@@ -177,7 +183,7 @@ private func find(_ query: String, in docs: [Doc]) async -> [Hit] {
         var hits: [(Int, Hit)] = []
         for d in docs {
             if Task.isCancelled { return [] }
-            if let score = EditorCommands.fuzzy(query, in: d.entry.name) {
+            if let score = EditorCommands.fuzzy(query, in: d.entry.stem) {
                 hits.append((score, Hit(entry: d.entry, folder: d.folder, line: "")))
             } else if let first = words.first, let r = d.text.range(of: first, options: fold),
                       words.dropFirst().allSatisfy({ d.text.range(of: $0, options: fold) != nil }) {
@@ -230,20 +236,7 @@ private struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        // A plain text field, not `.searchable`: Apple's search controller crashes when the iPad app runs on a Mac
-        // (`_screenBasedFocusUnsupported` in `_UISearchPresentationController`, macOS 26.7, 2026-12-07).
-        .safeAreaInset(edge: .top) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $query).autocorrectionDisabled().textInputAutocapitalization(.never)
-                if !query.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly).foregroundStyle(.secondary).buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(.quaternary, in: Capsule())
-            .padding(.horizontal, 16).padding(.bottom, 6)
-        }
+        .modifier(SearchField(text: $query))
         .navigationTitle(root?.lastPathComponent ?? "Notes")
         .toolbar {
             ToolbarItem {
@@ -279,6 +272,32 @@ private struct SidebarView: View {
         .alert("That Did Not Work", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.error ?? "") }
+    }
+}
+
+/// The search field. The one place where the sidebar is not the same on the iPad and on the Mac.
+/// A new difference between the two gets its own type like this one, with `Platform.isMac` inside. Keep `SidebarView` free of it.
+private struct SearchField: ViewModifier {
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        // Mac: Apple's search controller crashes when the iPad app runs on a Mac
+        // (`_screenBasedFocusUnsupported` in `_UISearchPresentationController`, macOS 26.7, 2026-12-07).
+        if Platform.isMac { content.safeAreaInset(edge: .top) { plain } }
+        else { content.searchable(text: $text, placement: .sidebar, prompt: "Search") }
+    }
+
+    private var plain: some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search", text: $text).autocorrectionDisabled().textInputAutocapitalization(.never)
+            if !text.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).foregroundStyle(.secondary).buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(.quaternary, in: Capsule())
+        .padding(.horizontal, 16).padding(.bottom, 6)
     }
 }
 

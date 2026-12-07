@@ -573,7 +573,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private var headerChanging = false
     private func hideHeader(_ hidden: Bool) {
         // A Mac has the room: the header stays.
-        guard !headerChanging, !(hidden && ProcessInfo.processInfo.isiOSAppOnMac), let nav = navigationController, nav.isNavigationBarHidden != hidden else { return }
+        guard !headerChanging, !(hidden && Platform.isMac), let nav = navigationController, nav.isNavigationBarHidden != hidden else { return }
         // The change moves the text, and that calls `scrollViewDidScroll` again. Without this flag the two call each other with no end.
         headerChanging = true
         defer { headerChanging = false }

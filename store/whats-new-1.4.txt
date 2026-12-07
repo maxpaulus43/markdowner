@@ -1,0 +1,11 @@
+Sidebar for iPad and Mac. Your notes folder shows as a list next to the note. Turn it on in Settings > Sidebar, then close the app and open it again.
+
+In the sidebar:
+- Tap a folder to open it. Tap a note to read and edit it.
+- Touch and hold (or right-click) a note or a folder for New Note, New Folder and Rename.
+- Search finds notes by name and by the words in them.
+
+Also new:
+- On a Mac the top bar stays in view.
+- A note that loads slowly shows a spinner.
+- Larger circles in the widget.

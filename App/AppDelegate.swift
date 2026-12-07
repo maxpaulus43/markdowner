@@ -64,6 +64,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
+/// Where the app runs. All code that is different on a Mac asks here, so a search for `Platform.isMac` finds every difference.
+enum Platform {
+    /// The iPad app on a Mac with an Apple chip ("Designed for iPad").
+    static let isMac = ProcessInfo.processInfo.isiOSAppOnMac
+}
+
 /// The notes folder the user picked. Gives access to images next to the notes.
 enum NotesFolder {
     private static let key = "notesFolder"
@@ -116,7 +122,7 @@ final class BrowserController: UIDocumentBrowserViewController, UIDocumentBrowse
         settings.accessibilityLabel = "Settings"
         additionalTrailingNavigationBarButtonItems = [settings]
         // On a Mac the browser is a separate open window. After Cancel the app window is empty, so it gets its own buttons.
-        guard ProcessInfo.processInfo.isiOSAppOnMac else { return }
+        guard Platform.isMac else { return }
         var open = UIButton.Configuration.filled(); open.title = "Open Note…"
         var gear = UIButton.Configuration.plain(); gear.title = "Settings"
         let stack = UIStackView(arrangedSubviews: [
