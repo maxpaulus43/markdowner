@@ -72,7 +72,7 @@ Start a line with `-`, `*` or `+` for a bullet. Start with `1.` for a number.
 
 Return makes the next item. Return on an empty item ends the list. Return on an empty nested item moves it one level out.
 
-To nest an item, use the **Indent** button. It is in the bar above the keyboard (move the bar sideways) and in the command panel.
+To nest an item, use the **Indent** button. It is in the bar above the keyboard (move the bar sideways) and in the command panel. With a keyboard: Tab and Shift-Tab.
 
 ## Checklists
 

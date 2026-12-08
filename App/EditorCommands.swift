@@ -75,6 +75,11 @@ enum EditorCommands {
 
     // MARK: - Enter key
 
+    /// True when the first line of the selection is a list item. Tab and Shift-Tab then move the item in and out.
+    static func inList(_ text: NSString, _ sel: NSRange) -> Bool {
+        first(listRE, text.substring(with: lines(text, cursor(sel.location)))) != nil
+    }
+
     /// What Enter does in a list, quote or table. Nil = a normal new line.
     static func newline(in text: NSString, at sel: NSRange) -> Edit? {
         if tableRange(in: text, at: sel.location) != nil { return tableEdit(.cellDown, text, sel, enter: true) }

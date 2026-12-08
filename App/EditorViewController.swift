@@ -831,7 +831,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let find = all.filter { $0.command == .find || $0.command == .findReplace }.map { $0.keyCommand(#selector(shortcut)) }
         guard textView.isFirstResponder, !Settings.readOnly else { return find }
         let table = inTable // raw table text (Table Editor off)
-        return find + all.filter { !Shortcut.app.contains($0.command) && (!$0.table || table) }.map { $0.keyCommand(#selector(shortcut)) }
+        // Tab and Shift-Tab in a list item move it in and out. In other text Tab stays a tab. Not in `Shortcut.all`: the two keys are fixed.
+        let list = !table && EditorCommands.inList(textView.textStorage.string as NSString, textView.selectedRange)
+        let tabs = !list ? [] : [Shortcut(input: "\t", flags: [], command: .indent), Shortcut(input: "\t", flags: .shift, command: .outdent)]
+        return find + (tabs + all.filter { !Shortcut.app.contains($0.command) && (!$0.table || table) }).map { $0.keyCommand(#selector(shortcut)) }
     }
 
     /// Apple's find bar on the note text. It searches the raw markdown. Replace goes through the text view, so `protectTable` and the styler see each change.

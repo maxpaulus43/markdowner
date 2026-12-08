@@ -222,6 +222,12 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(tap("text\n\n1. [x] a@\n\n   - [x] b\n\nend"), "text\n\n1. [ ] a\n\n   - [ ] b\n\nend")
     }
 
+    func testTabKeyOnlyInAList() {
+        let text = "plain\n- item\n    1. nested\n- [ ] todo" as NSString
+        XCTAssertFalse(EditorCommands.inList(text, NSRange(location: 2, length: 0)))
+        for at in [8, 20, text.length] { XCTAssertTrue(EditorCommands.inList(text, NSRange(location: at, length: 0))) }
+    }
+
     func testEnterAfterDashesMakesASeparator() {
         XCTAssertEqual(enter("text\n---|||"), "text\n\n---\n|||")
         XCTAssertNil(enter("text\n\n---|||"))
