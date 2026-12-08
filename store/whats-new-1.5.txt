@@ -1,0 +1,17 @@
+Command palette. Open it from the contents menu, or press Shift-Command-P. Type some letters of a command, then press Return.
+
+Keyboard:
+- Each Settings switch has its own keys (Live Preview, Table Editor, Read Only, Linked Checkboxes). See Settings > Keyboard Shortcuts.
+- Tab and Shift-Tab move a list item in and out.
+- A numbered list counts again after you move an item in or out.
+
+Sidebar:
+- Touch and hold (or right-click) a file or a folder for Show in Files and Delete.
+- The plus button has Open Note, for one note from any place.
+- The list shows all files. A file that Markdowner cannot open is gray.
+
+On a Mac:
+- A drag with the mouse selects text. It does not move the page.
+- In a table, a drag in a cell selects text, and a drag across cells selects a block of cells. Command-C copies the block.
+- A right-click on a table cell always shows the menu, with Delete Table.
+- The top bar has no Done button.
