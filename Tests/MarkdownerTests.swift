@@ -222,6 +222,22 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertEqual(tap("text\n\n1. [x] a@\n\n   - [x] b\n\nend"), "text\n\n1. [ ] a\n\n   - [ ] b\n\nend")
     }
 
+    func testIndentRenumbersAList() {
+        func run(_ c: Command, _ text: String, at: Int) -> String {
+            let ns = text as NSString, e = EditorCommands.edit(c, in: ns, selection: NSRange(location: at, length: 0))!
+            return ns.replacingCharacters(in: e.range, with: e.text)
+        }
+        XCTAssertEqual(run(.indent, "1. a\n2. b\n3. c\n4. d", at: 6), "1. a\n    1. b\n2. c\n3. d")
+        XCTAssertEqual(run(.indent, "1. a\n    1. x\n2. b\n3. c", at: 16), "1. a\n    1. x\n    2. b\n2. c")
+        XCTAssertEqual(run(.outdent, "1. a\n    1. x\n    2. y\n2. b", at: 10), "1. a\n2. x\n    1. y\n3. b")
+        XCTAssertEqual(run(.indent, "1. a\n1. b\n1. c", at: 6), "1. a\n    1. b\n1. c") // same number on each item: stays
+        XCTAssertEqual(run(.indent, "5. a\n\n- x\n- y", at: 10), "5. a\n\n- x\n    - y")
+        // The cursor stays behind the same letter when a number gets shorter.
+        let ns = "9. a\n10. b\n11. c" as NSString, e = EditorCommands.edit(.indent, in: ns, selection: NSRange(location: 10, length: 0))!
+        XCTAssertEqual(ns.replacingCharacters(in: e.range, with: e.text), "9. a\n    1. b\n10. c")
+        XCTAssertEqual(e.selection, NSRange(location: 13, length: 0))
+    }
+
     func testTabKeyOnlyInAList() {
         let text = "plain\n- item\n    1. nested\n- [ ] todo" as NSString
         XCTAssertFalse(EditorCommands.inList(text, NSRange(location: 2, length: 0)))

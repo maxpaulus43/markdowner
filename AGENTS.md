@@ -129,7 +129,7 @@ Sidebar and a network drive (2026-12-07): on the owner's iPhone the list was emp
 
 Not checked yet, needs the real phone: network drive (SMB), iCloud Drive, notes folder bookmark, Quick Look for a picture on a network drive, scroll smoothness and battery on a device.
 
-Known gaps: the back swipe does not follow the finger (it starts when the finger lifts), code colors are simple (keywords, strings, numbers, comments), remote SVG and dark mode colors inside SVG are not checked, a numbered list renumbers only on Enter (not on delete, not across empty lines), a full restyle of a 1 MB note takes about 1 second on open.
+Known gaps: the back swipe does not follow the finger (it starts when the finger lifts), code colors are simple (keywords, strings, numbers, comments), remote SVG and dark mode colors inside SVG are not checked, a numbered list renumbers only on Enter and on indent and outdent (not on delete, not across empty lines; indent and outdent since 2026-12-07: `EditorCommands.renumber`, tested, proof 97; a moved item gets the next number of its new list or 1, the items below count on, a list with the same number on each item stays), a full restyle of a 1 MB note takes about 1 second on open.
 
 Lesson: the text view's layout runs after an edit, not during it. After each text or style change call `placeOverlays()` (it does `layoutIfNeeded` first). If not, block views sit at the old position.
 

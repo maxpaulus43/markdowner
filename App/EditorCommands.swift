@@ -209,7 +209,7 @@ enum EditorCommands {
             }.joined(separator: "\n")
             let start = max(block.location, sel.location + firstDelta)
             let end = max(start, NSMaxRange(sel) + len(out) - block.length)
-            return Edit(range: block, text: out, selection: NSRange(location: start, length: end - start))
+            return renumber(Edit(range: block, text: out, selection: NSRange(location: start, length: end - start)), in: text)
         case .lineUp:
             guard block.location > 0 else { return nil }
             let prev = lines(text, cursor(block.location - 1))
@@ -226,6 +226,54 @@ enum EditorCommands {
     }
 
     /// Puts the marker around the selection. Removes it when it is there already.
+    /// After an indent or an outdent (`e` = the moved lines): a moved numbered item gets the next number of its new list, or 1 when it starts a list.
+    /// The numbered items below count on from there. The items above do not change.
+    // ponytail: looks only at the lines around the moved lines up to the next empty line. Markdown shows the numbers in order anyway.
+    private static func renumber(_ e: Edit, in text: NSString) -> Edit {
+        func blank(_ r: NSRange) -> Bool { text.substring(with: r).trimmingCharacters(in: .whitespaces).isEmpty }
+        var lo = e.range.location, hi = NSMaxRange(e.range)
+        while lo > 0 { let l = lines(text, cursor(lo - 1)); if blank(l) { break }; lo = l.location }
+        while hi < text.length { let l = lines(text, cursor(hi + 1)); if blank(l) { break }; hi = NSMaxRange(l) }
+        let above = text.substring(with: NSRange(location: lo, length: e.range.location - lo)).components(separatedBy: "\n").dropLast()
+        let below = text.substring(with: NSRange(location: NSMaxRange(e.range), length: hi - NSMaxRange(e.range))).components(separatedBy: "\n").dropFirst()
+        let moved = e.text.components(separatedBy: "\n")
+        let all = above + moved + below
+        // One entry for each list level that is open: indent width, the number of its last item (nil = bullet), and the number that item had before.
+        var stack: [(w: Int, n: Int?, was: Int?)] = []
+        var out: [String] = [], pos = lo, sel = (e.selection.location, NSMaxRange(e.selection)), dirty = false
+        for (i, l) in all.enumerated() {
+            let ns = l as NSString, isMoved = i >= above.count && i < above.count + moved.count
+            dirty = dirty || isMoved
+            let w = l.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+            var new = l
+            if let m = first(listRE, l) {
+                while let top = stack.last, top.w > w { stack.removeLast() }
+                let top = stack.last?.w == w ? stack.removeLast() : nil
+                if m.range(at: 3).location == NSNotFound { stack.append((w, nil, nil)) } else {
+                    let own = Int(ns.substring(with: m.range(at: 3))) ?? 1
+                    var n = own
+                    if let last = top?.n {
+                        // A list that has the same number on each item ("1. 1. 1.") stays like that.
+                        if isMoved || (dirty && own != top?.was) { n = last + 1 }
+                    } else if dirty { n = 1 }
+                    stack.append((w, n, isMoved ? top?.was : own))
+                    if n != own {
+                        new = ns.replacingCharacters(in: m.range(at: 3), with: "\(n)")
+                        let d = len(new) - ns.length, at = pos + m.range(at: 3).location
+                        if at < e.selection.location { sel.0 += d }
+                        if at < NSMaxRange(e.selection) { sel.1 += d }
+                    }
+                }
+            } else if !l.trimmingCharacters(in: .whitespaces).isEmpty {
+                while let top = stack.last, top.w >= w { stack.removeLast() } // deeper text belongs to the item above
+            }
+            out.append(new)
+            pos += ns.length + 1
+        }
+        guard out != Array(all) else { return e }
+        return Edit(range: NSRange(location: lo, length: hi - lo), text: out.joined(separator: "\n"), selection: NSRange(location: sel.0, length: sel.1 - sel.0))
+    }
+
     private static func wrap(_ m: String, _ text: NSString, _ sel: NSRange) -> Edit {
         let n = len(m)
         let before = NSRange(location: sel.location - n, length: n), after = NSRange(location: NSMaxRange(sel), length: n)
