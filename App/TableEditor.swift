@@ -24,6 +24,8 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     private var cell: (row: Int, col: Int)?
     /// The cell of the long press menu.
     private var menuCell: (row: Int, col: Int)?
+    /// Mac: where a mouse drag started in the text of the cell.
+    private var anchor: UITextPosition?
     /// Whole rows or whole columns that are selected.
     private var selection: (rows: Bool, range: ClosedRange<Int>)?
     private let outline = UIView()
@@ -56,6 +58,11 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         scroll.addSubview(grid)
         grid.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         grid.addInteraction(UIContextMenuInteraction(delegate: self))
+        if Platform.isMac {
+            // Mac: a drag with the mouse selects text in a cell. It does not move the table sideways (two fingers and the wheel do that).
+            scroll.panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            grid.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragged)))
+        }
 
         field.delegate = self
         field.isScrollEnabled = false
@@ -305,17 +312,41 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     }
 
     /// Long press on a cell while no keyboard is up: copy, add and delete for the row, the column and the table.
+    /// Mac: a right click, always. There the note has the cursor almost all the time (the owner, 2026-12-07).
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
-        guard cell == nil, (superview as? UITextView)?.isFirstResponder != true else { return nil }
+        guard Platform.isMac || (cell == nil && (superview as? UITextView)?.isFirstResponder != true) else { return nil }
         let row = index(p.y, layout.rowH), col = index(p.x, layout.colW)
         guard row < model.rows.count, col < model.cols else { return nil }
         menuCell = (row, col)
         selection = nil
         relayout()
-        // Each command works on a selection of one row or one column.
+        let menus = cellMenu(row, col)
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: menus) })
+    }
+
+    /// Mac: a right click in the cell that has the cursor shows the table commands below the text commands.
+    func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard Platform.isMac, let c = cell else { return nil }
+        return UIMenu(children: suggestedActions + cellMenu(c.row, c.col))
+    }
+
+    /// Mac: a drag with the mouse that starts on a cell selects text in that cell.
+    @objc private func dragged(_ g: UIPanGestureRecognizer) {
+        if g.state == .began {
+            let p = g.location(in: grid), t = g.translation(in: grid)
+            focus(index(p.y - t.y, layout.rowH), index(p.x - t.x, layout.colW))
+            anchor = field.closestPosition(to: grid.convert(CGPoint(x: p.x - t.x, y: p.y - t.y), to: field))
+        }
+        guard let a = anchor, let b = field.closestPosition(to: g.location(in: field)) else { return }
+        field.selectedTextRange = field.compare(a, to: b) == .orderedDescending ? field.textRange(from: b, to: a) : field.textRange(from: a, to: b)
+    }
+
+    private func cellMenu(_ row: Int, _ col: Int) -> [UIMenu] {
+        // Each command works on a selection of one row or one column. A cell edit ends first: the command can move the cell.
         func on(rows: Bool, _ run: @escaping (TableEditor) -> Void) -> () -> Void {
             { [weak self] in
                 guard let self else { return }
+                if self.cell != nil { self.endCell() }
                 self.selection = (rows, rows ? row...row : col...col)
                 run(self)
             }
@@ -329,10 +360,12 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         var delete: [UIAction] = []
         if model.rows.count > 1 { delete.append(menuAction("Delete Row", "trash", delete: true, on(rows: true) { $0.deleteSelection() })) }
         if model.cols > 1 { delete.append(menuAction("Delete Column", "trash", delete: true, on(rows: false) { $0.deleteSelection() })) }
-        delete.append(menuAction("Delete Table", "trash", delete: true) { [weak self] in if let self { self.onDelete?(self) } })
-        return UIContextMenuConfiguration(actionProvider: { _ in
-            UIMenu(children: [copy, add, delete].map { UIMenu(options: .displayInline, children: $0) })
+        delete.append(menuAction("Delete Table", "trash", delete: true) { [weak self] in
+            guard let self else { return }
+            if self.cell != nil { self.endCell() }
+            self.onDelete?(self)
         })
+        return [copy, add, delete].map { UIMenu(options: .displayInline, children: $0) }
     }
 
     /// Only the cell lifts, not the whole table.
@@ -369,6 +402,8 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         let p = g.location(in: grid)
         focus(index(p.y, layout.rowH), index(p.x, layout.colW))
+        // Mac: the cursor goes where the click was, not to the end of the cell.
+        if Platform.isMac, let at = field.closestPosition(to: g.location(in: field)) { field.selectedTextRange = field.textRange(from: at, to: at) }
     }
 
     func focus(_ row: Int, _ col: Int) {

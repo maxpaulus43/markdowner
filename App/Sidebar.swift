@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// iPad and Mac: the notes folder as a list next to the note (model: Apple Notes).
 /// Experiment (2026-12-07). Settings toggle "Sidebar", default off. It takes the place of the file browser.
@@ -108,6 +109,9 @@ struct Entry: Hashable, Identifiable {
     let dir: Bool
     var cloud = false // in iCloud, not on this device yet
     var readable = true
+    /// A file the app can open (`types`). All other files show gray: no tap, but the menu works (the owner, 2026-12-07).
+    let note: Bool
+    var openable: Bool { note && readable }
     var id: URL { url }
     static let types = ["md", "markdown", "txt"]
     /// The name in the list: with the extension (the owner, 2026-12-07).
@@ -115,10 +119,10 @@ struct Entry: Hashable, Identifiable {
     /// The name for the search: no extension. If not, "md" finds each note.
     var stem: String { dir ? name : url.deletingPathExtension().lastPathComponent }
 
-    init?(_ url: URL) {
+    init(_ url: URL) {
         let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey])
         dir = v?.isDirectory ?? url.hasDirectoryPath
-        guard dir || Entry.types.contains(url.pathExtension.lowercased()) else { return nil }
+        note = !dir && Entry.types.contains(url.pathExtension.lowercased())
         self.url = url
         cloud = v?.ubiquitousItemDownloadingStatus == .notDownloaded
         readable = v?.isReadable ?? true
@@ -132,6 +136,7 @@ struct Entry: Hashable, Identifiable {
     var name = ""
     @ObservationIgnored var answer: (String) -> Void = { _ in } // stays after the question closes: the OK button reads it then
     var error: String?
+    var deleting: Entry? // the item of the delete question, while it shows
     var guarded: (URL, @escaping (Bool) -> Void) -> Void = { $1(false) }
 
     private func ask(_ title: String, _ start: String, _ action: @escaping (String) -> Void) {
@@ -176,6 +181,17 @@ struct Entry: Hashable, Identifiable {
             }
         }
     }
+
+    /// An open note in it saves and closes first. To the trash when the place has one (iCloud Drive, On My iPhone, Mac); if not, the item is removed.
+    func delete(_ entry: Entry) {
+        guarded(entry.url) { wasOpen in
+            if wasOpen { self.selected = nil }
+            self.run {
+                do { try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil) }
+                catch { try FileManager.default.removeItem(at: entry.url) }
+            }
+        }
+    }
 }
 
 /// The notes and folders in a folder. `problem` is the error text when the app cannot read the folder.
@@ -193,7 +209,7 @@ private func notes(in folder: URL) async -> (entries: [Entry], problem: String?)
         switch result {
         case .failure(let error): return ([], error.localizedDescription)
         case .success(let all):
-            return (all.compactMap(Entry.init).sorted {
+            return (all.map(Entry.init).sorted {
                 $0.dir != $1.dir ? $0.dir : $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending
             }, nil)
         }
@@ -214,7 +230,8 @@ private func index(_ root: URL) async -> [Doc] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey, .fileSizeKey]
         let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants])
         while let url = all?.nextObject() as? URL, docs.count < 5000, !Task.isCancelled {
-            guard let entry = Entry(url) else { continue }
+            let entry = Entry(url)
+            guard entry.dir || entry.note else { continue } // the search has notes and folders only
             let small = ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) <= 1_000_000
             let text = entry.dir || entry.cloud || !small ? "" : (try? String(contentsOf: url, encoding: .utf8)) ?? ""
             let folder = url.deletingLastPathComponent().standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count).drop { $0 == "/" }
@@ -253,6 +270,7 @@ private struct SidebarView: View {
     @State private var root: URL?
     @State private var items: [Entry] = []
     @State private var picking = false
+    @State private var pickNote = false // the picker asks for one note, not for the notes folder
     @State private var problem: String?
     @State private var query = ""
     @State private var docs: [Doc]?
@@ -276,7 +294,10 @@ private struct SidebarView: View {
 
     var body: some View {
         List(selection: $model.selected) {
-            if root == nil { Button("Choose Notes Folder…") { picking = true } }
+            if root == nil {
+                Button("Choose Notes Folder…") { pickNote = false; picking = true }
+                Button("Open Note…") { pickNote = true; picking = true }
+            }
             // The app cannot read the folder (a network drive that is not connected, for example).
             if let problem {
                 Text("Cannot read the notes folder. \(problem)").font(.callout).foregroundStyle(.secondary).selectionDisabled()
@@ -307,7 +328,9 @@ private struct SidebarView: View {
                         Button("New Folder", systemImage: "folder.badge.plus") { model.create(in: root, dir: true) }
                         Divider()
                     }
-                    Button("Choose Notes Folder…", systemImage: "folder") { picking = true }
+                    // One note from any place, for a user who cannot give the app a whole folder.
+                    Button("Open Note…", systemImage: "doc") { pickNote = true; picking = true }
+                    Button("Choose Notes Folder…", systemImage: "folder") { pickNote = false; picking = true }
                 }
             }
         }
@@ -316,8 +339,13 @@ private struct SidebarView: View {
         .task(id: "\(query) \(model.stamp)") { await search() }
         // The lists read again each time the app comes to the front.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in model.stamp += 1 }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: pickNote ? [UTType("net.daringfireball.markdown") ?? .plainText, .plainText] : [.folder]) { result in
             guard case .success(let url) = result else { return }
+            if pickNote {
+                _ = url.startAccessingSecurityScopedResource() // access stays open while the app runs
+                model.selected = url
+                return
+            }
             name = url.lastPathComponent
             Task {
                 await Task.detached { NotesFolder.save(url) }.value
@@ -333,6 +361,32 @@ private struct SidebarView: View {
         .alert("That Did Not Work", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.error ?? "") }
+        .alert("Delete “\(model.deleting?.name ?? "")”?", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { entry in
+            Button("Delete", role: .destructive) { model.delete(entry) }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in Text(entry.dir ? "All files in the folder go too. You cannot undo this in Markdowner." : "You cannot undo this in Markdowner.") }
+    }
+}
+
+/// The menu items for a file or a folder on disk. The Mac shows it in the Finder, the other devices in the Files app.
+private struct FileActions: View {
+    let entry: Entry
+    let model: SidebarModel
+
+    var body: some View {
+        Button(Platform.isMac ? "Show in Finder" : "Show in Files", systemImage: "folder") { reveal() }
+        Button("Delete", systemImage: "trash", role: .destructive) { model.deleting = entry }
+    }
+
+    private func reveal() {
+        if Platform.isMac {
+            // ponytail: an iPad app on a Mac has no API for the Finder, so this goes to AppKit through the runtime (as `Look.paintMacWindows`).
+            let finder = (NSClassFromString("NSWorkspace") as? NSObject.Type)?.value(forKey: "sharedWorkspace") as? NSObject
+            _ = finder?.perform(NSSelectorFromString("activateFileViewerSelectingURLs:"), with: [entry.url])
+        } else if var parts = URLComponents(url: entry.url, resolvingAgainstBaseURL: false) {
+            parts.scheme = "shareddocuments" // the Files app
+            if let url = parts.url { UIApplication.shared.open(url) }
+        }
     }
 }
 
@@ -386,19 +440,20 @@ private struct NoteRow: View {
                     if !line.isEmpty { Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                     if !folder.isEmpty { Text(folder).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
                 }
-            } icon: { Image(systemName: "doc.text") }
+            } icon: { Image(systemName: entry.note ? "doc.text" : "doc") }
             Spacer()
             // Not on this device yet: the note loads from iCloud when the user opens it.
             if entry.cloud { Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary).accessibilityLabel("In iCloud") }
         }
-        .opacity(entry.readable ? (entry.cloud ? 0.6 : 1) : 0.35)
+        .opacity(entry.openable ? (entry.cloud ? 0.6 : 1) : 0.35)
         .tag(entry.url)
-        .selectionDisabled(!entry.readable) // the app cannot read it: no tap
+        .selectionDisabled(!entry.openable) // the app cannot open it: no tap
         .contextMenu {
             // New items go next to this note.
             Button("New Note", systemImage: "square.and.pencil") { model.create(in: entry.url.deletingLastPathComponent(), dir: false) }
             Button("New Folder", systemImage: "folder.badge.plus") { model.create(in: entry.url.deletingLastPathComponent(), dir: true) }
             Button("Rename", systemImage: "pencil") { model.rename(entry) }
+            FileActions(entry: entry, model: model)
         }
     }
 }
@@ -420,6 +475,7 @@ private struct FolderRow: View {
                     Button("New Note", systemImage: "square.and.pencil") { open = true; model.create(in: entry.url, dir: false) }
                     Button("New Folder", systemImage: "folder.badge.plus") { open = true; model.create(in: entry.url, dir: true) }
                     Button("Rename", systemImage: "pencil") { model.rename(entry) }
+                    FileActions(entry: entry, model: model)
                 }
         }
         .selectionDisabled() // a folder is not a note: a tap only opens and closes it
