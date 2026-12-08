@@ -18,7 +18,7 @@ enum Settings {
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
     /// iPad and Mac only (a Mac runs the iPad app).
     /// On by default on the iPad and the Mac, off by default on the iPhone.
-    static var sidebar: Bool { d.object(forKey: "sidebar") == nil ? !Platform.isPhone : d.bool(forKey: "sidebar") }
+    static var sidebar: Bool { d.object(forKey: "sidebar") == nil || d.bool(forKey: "sidebar") }
     /// Where a new picture goes. See `EditorCommands.pictureFolder`.
     static func pictureFolder(note: String) -> String {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
@@ -246,7 +246,7 @@ struct SettingsView: View {
     @AppStorage("richTables") private var richTables = true
     @AppStorage("linkedTodos") private var linkedTodos = true
     @AppStorage("readOnly") private var readOnly = false
-    @AppStorage("sidebar") private var sidebar = !Platform.isPhone
+    @AppStorage("sidebar") private var sidebar = true
     @AppStorage("notesFolderName") private var folder = ""
     @AppStorage("pictureFolder") private var pictureFolder = 0
     @AppStorage("pictureFolderName") private var pictureFolderName = ""
