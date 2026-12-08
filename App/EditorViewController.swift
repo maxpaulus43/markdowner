@@ -128,30 +128,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         return b
     }()
     private lazy var doneButton = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.textView.resignFirstResponder() })
-    /// Edit mode: with Read Only on, the pencil turns it off and gives the keyboard; the checkmark turns it on again.
-    /// ponytail: the pencil changes the Read Only setting itself. If the app stops in edit mode, Read Only stays off.
-    private var editMode = false
-    private lazy var editButton: UIBarButtonItem = {
-        let b = UIBarButtonItem(image: UIImage(systemName: "pencil"), primaryAction: UIAction { [weak self] _ in self?.setEditMode(true) })
-        b.accessibilityLabel = "Edit"
-        return b
-    }()
-    private lazy var checkButton: UIBarButtonItem = {
-        let b = UIBarButtonItem(image: UIImage(systemName: "checkmark"), primaryAction: UIAction { [weak self] _ in self?.setEditMode(false) })
-        b.accessibilityLabel = "Stop Editing"
-        return b
-    }()
-    private func setEditMode(_ on: Bool) {
-        editMode = on
-        UserDefaults.standard.set(!on, forKey: "readOnly")
-        applyReadOnly()
-        if on { textView.becomeFirstResponder() }
-    }
-    /// The buttons at the top right, for the state of the note.
+    /// The buttons at the top right. While the note has the keyboard, Done takes the place of Settings.
+    /// Mac: no Done button (the owner: it looks like a second mode). Settings stays.
     private func showButtons() {
-        if Settings.readOnly { editMode = false }
-        let first = editMode ? checkButton : textView.isFirstResponder ? doneButton : settingsButton
-        navigationItem.rightBarButtonItems = [first, tocButton, shareButton] + (Settings.readOnly ? [editButton] : [])
+        navigationItem.rightBarButtonItems = [textView.isFirstResponder && !Platform.isMac ? doneButton : settingsButton, tocButton, shareButton]
     }
     private lazy var tocButton: UIBarButtonItem = {
         let b = UIBarButtonItem(image: UIImage(systemName: "list.bullet.indent"), menu: UIMenu(title: "Contents", children: [
