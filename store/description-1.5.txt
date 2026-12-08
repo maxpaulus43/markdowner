@@ -1,0 +1,52 @@
+Markdowner is a markdown editor for iPhone and iPad with live preview on one surface. You type markdown, and the note looks finished at once. The marks hide when the cursor leaves and come back when it returns.
+
+Your notes are plain .md files. They stay in your own folders in the Files app, for example iCloud Drive or a network drive. There is no account, and no tracking.
+
+LIVE PREVIEW
+• Headings, bold, italic, links, quotes and lists render while you type
+• Bullets and task boxes: tap a box to tick it
+• Enter continues a list and numbers stay in order
+• Turn live preview off to see the raw text
+
+YOUR NOTES FOLDER
+• Sidebar: your folders and notes as a list, next to the note on iPad and as a drawer on iPhone
+• Search finds notes by name and by the words in them
+• New note, new folder, rename and delete from the list
+• The app opens the note that was open last
+
+GITHUB FLAVORED MARKDOWN
+• Tables with a table editor: tap a cell to type, drag rows and columns to move them
+• Code blocks with colors, side scroll and a copy button
+• Mermaid diagrams, drawn on the device, also offline
+• Images from the note's folder, and SVG
+• Add a photo from your library, or paste a picture
+• GitHub alerts, subscript and superscript
+• Contents menu to jump to a heading
+• Links to other notes open them
+
+MATH
+• LaTeX formulas in a line of text, as a block and in a table cell
+• Drawn on the device, also offline
+
+FIND AND COMMANDS
+• Find and replace in a note
+• Command palette: type some letters of a command, then press Return
+
+EXPORT
+• Make a PDF, an HTML file or a Markdown file from a note
+• Save it, print it or send it from the share sheet
+
+WIDGET AND THEMES
+• Home screen widget: shows a note, and you tick its task boxes on the home screen
+• Themes: Solarized Light, Catppuccin Latte, Nord, Dracula, Tokyo Night, or your own colors
+• Save your own themes with a name
+• Font, text weight, text size and line gap
+
+MADE FOR IPHONE AND IPAD
+• Bar above the keyboard and a command panel for markdown and table commands
+• Keyboard shortcuts for a hardware keyboard, and you can change them
+• Long press menus for table cells, code blocks, pictures and links
+• Read only mode
+• Autosave, with a warning when the file changed in another place
+• Light and dark theme, two app icons
+• Dynamic Type and VoiceOver labels
