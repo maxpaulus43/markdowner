@@ -1,4 +1,4 @@
-Sidebar for iPad and Mac. Your notes folder shows as a list next to the note. To get the file browser back, turn it off in Settings > Sidebar, then close the app and open it again.
+Sidebar. Your notes folder shows as a list: next to the note on iPad and Mac, and as a drawer over the note on iPhone. To get the file browser back, turn off Settings > Sidebar.
 
 In the sidebar:
 - Tap a folder to open it. Tap a note to read and edit it.
@@ -6,7 +6,11 @@ In the sidebar:
 - Search finds notes by name and by the words in them.
 
 Also new:
+- Find and replace in a note (the contents menu, or Command-F with a keyboard).
+- A theme now colors the top bar, the keyboard bar and the sidebar too.
+- The app opens the note that was open last.
+- Selected text in a code block shows its highlight.
+- Larger checklist circles in the note and in the widget.
 - On a Mac the top bar stays in view.
 - A note that loads slowly shows a spinner.
-- Larger circles in the widget.
 - Markdowner now runs on iOS 17 and later.
