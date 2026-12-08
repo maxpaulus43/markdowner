@@ -26,6 +26,10 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     private var menuCell: (row: Int, col: Int)?
     /// Mac: where a mouse drag started in the text of the cell.
     private var anchor: UITextPosition?
+    /// Mac: the cell where a mouse drag started, and the block of cells the drag selected (Command-C copies it, Delete empties it).
+    private var dragFrom: (row: Int, col: Int)?
+    private var cells: (rows: ClosedRange<Int>, cols: ClosedRange<Int>)?
+    private let shade = UIView()
     /// Whole rows or whole columns that are selected.
     private var selection: (rows: Bool, range: ClosedRange<Int>)?
     private let outline = UIView()
@@ -81,6 +85,11 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         outline.isUserInteractionEnabled = false
         marker.backgroundColor = Look.color(.accent)
         marker.isHidden = true
+        shade.backgroundColor = Look.color(.accent).withAlphaComponent(0.18)
+        shade.layer.borderWidth = 2
+        shade.layer.borderColor = Look.color(.accent).cgColor
+        shade.isUserInteractionEnabled = false
+        scroll.addSubview(shade)
         scroll.addSubview(outline)
         scroll.addSubview(marker)
         rowHandle.accessibilityLabel = "Row"
@@ -117,6 +126,9 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         if let c = cell { field.frame = rect(c.row, c.col).insetBy(dx: 0.5, dy: 0.5) }
 
         if let s = selection, s.range.upperBound >= (s.rows ? model.rows.count : model.cols) { selection = nil } // the table got smaller
+        if let c = cells, c.rows.upperBound >= model.rows.count || c.cols.upperBound >= model.cols { cells = nil } // the table got smaller
+        shade.isHidden = cells == nil
+        if let c = cells { shade.frame = rect(c.rows.lowerBound, c.cols.lowerBound).union(rect(c.rows.upperBound, c.cols.upperBound)) }
         let sel = selectionRect
         outline.isHidden = sel == nil
         dots.forEach { $0.isHidden = sel == nil }
@@ -191,12 +203,14 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     }
 
     func clearSelection() {
-        guard selection != nil else { return }
+        guard selection != nil || cells != nil else { return }
         selection = nil
+        cells = nil
         relayout()
     }
 
     private func select(rows: Bool, _ range: ClosedRange<Int>) {
+        cells = nil
         selection = (rows, range)
         if field.isFirstResponder { endCell() } else { relayout() } // the end of the cell edit does the layout
     }
@@ -330,15 +344,43 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         return UIMenu(children: suggestedActions + cellMenu(c.row, c.col))
     }
 
-    /// Mac: a drag with the mouse that starts on a cell selects text in that cell.
+    /// Mac: a drag with the mouse that stays in one cell selects text in that cell. A drag to a different cell selects a block of cells.
     @objc private func dragged(_ g: UIPanGestureRecognizer) {
+        let p = g.location(in: grid), here = (row: index(p.y, layout.rowH), col: index(p.x, layout.colW))
         if g.state == .began {
-            let p = g.location(in: grid), t = g.translation(in: grid)
-            focus(index(p.y - t.y, layout.rowH), index(p.x - t.x, layout.colW))
-            anchor = field.closestPosition(to: grid.convert(CGPoint(x: p.x - t.x, y: p.y - t.y), to: field))
+            let t = g.translation(in: grid), start = CGPoint(x: p.x - t.x, y: p.y - t.y)
+            let from = (row: index(start.y, layout.rowH), col: index(start.x, layout.colW))
+            dragFrom = from
+            focus(from.row, from.col)
+            anchor = field.closestPosition(to: grid.convert(start, to: field))
         }
-        guard let a = anchor, let b = field.closestPosition(to: g.location(in: field)) else { return }
-        field.selectedTextRange = field.compare(a, to: b) == .orderedDescending ? field.textRange(from: b, to: a) : field.textRange(from: a, to: b)
+        guard let from = dragFrom else { return }
+        if cells == nil, here == from {
+            guard let a = anchor, let b = field.closestPosition(to: g.location(in: field)) else { return }
+            field.selectedTextRange = field.compare(a, to: b) == .orderedDescending ? field.textRange(from: b, to: a) : field.textRange(from: a, to: b)
+            return
+        }
+        if cell != nil { endCell() }
+        cells = (min(from.row, here.row)...max(from.row, here.row), min(from.col, here.col)...max(from.col, here.col))
+        becomeFirstResponder() // for Command-C and Delete
+        relayout()
+    }
+
+    override var canBecomeFirstResponder: Bool { cells != nil }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(copy(_:)) ? cells != nil : super.canPerformAction(action, withSender: sender)
+    }
+
+    /// The selected cells as text: a tab between cells, a new line between rows (a spreadsheet takes this).
+    override func copy(_ sender: Any?) {
+        guard let c = cells else { return }
+        UIPasteboard.general.string = c.rows.map { r in c.cols.map { model.rows[r][$0] }.joined(separator: "\t") }.joined(separator: "\n")
+    }
+
+    @objc private func emptyCells() {
+        guard let c = cells else { return }
+        for r in c.rows { for col in c.cols { model.rows[r][col] = "" } }
+        changed()
     }
 
     private func cellMenu(_ row: Int, _ col: Int) -> [UIMenu] {
@@ -351,8 +393,12 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
                 run(self)
             }
         }
-        let copy = [menuAction("Copy Cell", "doc.on.doc") { [model] in UIPasteboard.general.string = model.rows[row][col] },
+        var copy = [menuAction("Copy Cell", "doc.on.doc") { [model] in UIPasteboard.general.string = model.rows[row][col] },
                     menuAction("Copy Table", "tablecells") { [model] in UIPasteboard.general.string = model.markdown().text }]
+        if let c = cells, c.rows.contains(row), c.cols.contains(col) {
+            copy = [menuAction("Copy Selected Cells", "doc.on.doc") { [weak self] in self?.copy(nil) },
+                    menuAction("Empty Selected Cells", "eraser") { [weak self] in self?.emptyCells() }] + copy.suffix(1)
+        }
         let add = [menuAction("Add Row Above", "arrow.up.to.line", on(rows: true) { $0.insert(.rowAbove, at: row) }),
                    menuAction("Add Row Below", "arrow.down.to.line", on(rows: true) { $0.insert(.rowBelow, at: row) }),
                    menuAction("Add Column Before", "arrow.left.to.line", on(rows: false) { $0.insert(.colLeft, at: col) }),
@@ -410,6 +456,7 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         guard row < model.rows.count, col < model.cols else { return }
         cell = (row, col)
         selection = nil
+        cells = nil
         TableEditor.active = self
         field.font = styler.theme.font(bold: row == 0)
         field.textColor = styler.theme.text
@@ -451,7 +498,8 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
 
     /// Shortcuts for a physical keyboard while the cursor is in a cell: the table commands and the text formats.
     override var keyCommands: [UIKeyCommand]? {
-        Shortcut.current.filter { $0.table || TableEditor.format.contains($0.command) }.map { $0.keyCommand(#selector(shortcut)) }
+        (cells == nil ? [] : [UIKeyCommand(input: "\u{8}", modifierFlags: [], action: #selector(emptyCells))])
+            + Shortcut.current.filter { $0.table || TableEditor.format.contains($0.command) }.map { $0.keyCommand(#selector(shortcut)) }
     }
 
     @objc private func shortcut(_ k: UIKeyCommand) {
