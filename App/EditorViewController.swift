@@ -355,7 +355,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         host.onDelete = { [weak self] view in
             guard let self, let block = self.block(of: view) else { return }
             // Whole lines: the indent before the block and the line end after it go too.
-            let lines = (self.textView.textStorage.string as NSString).lineRange(for: block.range)
+            let lines = block.inline ? block.range : (self.textView.textStorage.string as NSString).lineRange(for: block.range)
             self.perform(Edit(range: lines, text: "", selection: NSRange(location: lines.location, length: 0)))
         }
         host.onPreview = { [weak self] url in
@@ -448,8 +448,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let width = blockWidth
         storage.beginEditing()
         for r in ranges {
-            let clipped = NSIntersectionRange(r, all)
+            var clipped = NSIntersectionRange(r, all)
             guard clipped.length > 0 else { continue }
+            // Whole lines: a picture in a line with text adds its room to the paragraph style of the line. A part of the line would add it a second time.
+            clipped = (storage.string as NSString).lineRange(for: clipped)
             doc.apply(to: storage, in: clipped, theme: styler.theme, revealed: isRevealed, blockRevealed: isRevealed,
                       mathImage: { self.host.math($0, display: false) },
                       blockHeight: { self.host.height(for: $0, width: width) })
@@ -501,6 +503,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             visible = NSRange(location: max(0, lo - 1500), length: hi - lo + 3000)
         }
         var wanted = Set<String>(), seen: [String: Int] = [:]
+        var below: [CGFloat: CGFloat] = [:] // the height of the pictures that are below a line already, by the top of the line
         let inset = textView.textContainerInset, pad = textView.textContainer.lineFragmentPadding
         for (i, block) in doc.blocks.enumerated() {
             // A table in the table editor keeps its view while its text changes: the id is its position, not its text.
@@ -521,7 +524,14 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
                 editor.load(table)
                 editor.frame.size.height = host.height(for: block, width: blockWidth)
             }
-            v.frame.origin = CGPoint(x: inset.left + pad, y: fragment.layoutFragmentFrame.minY + inset.top)
+            var y = fragment.layoutFragmentFrame.minY
+            if block.inline {
+                // Below the text of its line. A second picture of the same line goes below the first.
+                let top = y
+                y += (fragment.textLineFragments.last?.typographicBounds.maxY ?? 0) + below[top, default: 0]
+                below[top, default: 0] += v.frame.height
+            }
+            v.frame.origin = CGPoint(x: inset.left + pad, y: y + inset.top)
         }
         for (id, v) in overlays where !wanted.contains(id) {
             v.removeFromSuperview()
@@ -765,7 +775,12 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private func pastePicture() {
         let board = UIPasteboard.general
         if let d = board.data(forPasteboardType: UTType.png.identifier) { io.async { self.addPicture(d, png: true) } }
-        else if let d = board.image?.jpegData(compressionQuality: 0.85) { io.async { self.addPicture(d, png: false) } }
+        else if let image = board.image {
+            // A photo becomes a JPEG. All other pictures (a screenshot on the Mac comes as TIFF) become a PNG: a JPEG makes text unsharp.
+            let photo = board.contains(pasteboardTypes: [UTType.jpeg.identifier, UTType.heic.identifier])
+            if photo, let d = image.jpegData(compressionQuality: 0.85) { io.async { self.addPicture(d, png: false) } }
+            else if let d = image.pngData() { io.async { self.addPicture(d, png: true) } }
+        }
     }
 
     /// Saves the picture in the picture folder of Settings and writes its link at the cursor. Runs on `io`.

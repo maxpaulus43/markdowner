@@ -28,6 +28,11 @@ final class BlockHost {
     private var failed = Set<String>()
     private var loading = Set<String>()
     private let images = NSCache<NSString, UIImage>()
+    /// `NSCache` can drop a picture at once (seen on the Mac, 2026-12-08). Then the view asked for a new load, the load put the picture
+    /// in the cache, the cache dropped it again: "Loading image…" for ever. So a new picture also stays here until a view takes it.
+    private var fresh: [String: UIImage] = [:]
+    private func keep(_ image: UIImage, _ key: String) { images.setObject(image, forKey: key as NSString); fresh[key] = image }
+    private func cached(_ key: String) -> UIImage? { fresh.removeValue(forKey: key) ?? images.object(forKey: key as NSString) }
 
     init(styler: MarkdownStyler) {
         self.styler = styler
@@ -37,12 +42,12 @@ final class BlockHost {
     /// The picture of a formula, or nil while MathJax draws it (then `onResize` or `onMath` runs). Black; draw it with the text color.
     func math(_ tex: String, display: Bool) -> UIImage? {
         let key = (display ? "math:" : "$:") + tex
-        if let image = images.object(forKey: key as NSString) { return image }
+        if let image = cached(key) { return image }
         guard !failed.contains(key), loading.insert(key).inserted else { return nil }
         Mermaid.shared.renderMath(tex, display: display, size: styler.theme.size) { [weak self] image in
             guard let self else { return }
             self.loading.remove(key)
-            if let image { self.images.setObject(image, forKey: key as NSString); self.sizes[key] = image.size } else { self.failed.insert(key) }
+            if let image { self.keep(image, key); self.sizes[key] = image.size } else { self.failed.insert(key) }
             if display { self.onResize?(key) } else { self.tables.removeAll(); self.onMath?(tex) }
         }
         return nil
@@ -107,7 +112,7 @@ final class BlockHost {
             container.menu = { [menuAction("Copy Table", "doc.on.doc") { UIPasteboard.general.string = data.markdown().text }] + delete("Delete Table") }
 
         case .image(let source, let alt):
-            if let image = images.object(forKey: block.key as NSString), let s = sizes[block.key] {
+            if let s = sizes[block.key], let image = cached(block.key) {
                 let iv = UIImageView(image: image)
                 let w = min(s.width, width)
                 iv.frame = CGRect(x: 0, y: 6, width: w, height: s.height * w / s.width)
@@ -127,7 +132,7 @@ final class BlockHost {
 
         case .mermaid(let source):
             let cacheKey = block.key + (dark ? "#dark" : "#light")
-            if let image = images.object(forKey: cacheKey as NSString) {
+            if let image = cached(cacheKey) {
                 container.addSubview(scroller(UIImageView(image: image), frame: content))
             } else if failed.contains(block.key) {
                 container.addSubview(placeholder("Diagram has an error. Tap to edit.", frame: content))
@@ -137,7 +142,7 @@ final class BlockHost {
                 Mermaid.shared.render(source, dark: dark) { [weak self] image in
                     guard let self else { return }
                     self.loading.remove(cacheKey)
-                    if let image { self.images.setObject(image, forKey: cacheKey as NSString); self.sizes[block.key] = image.size }
+                    if let image { self.keep(image, cacheKey); self.sizes[block.key] = image.size }
                     else { self.failed.insert(block.key) }
                     self.onResize?(block.key)
                 }
@@ -273,6 +278,14 @@ final class BlockHost {
                 image = UIImage(cgImage: cg, scale: scale, orientation: .up)
                 let rotated = (cg.width > cg.height) != (w > h)
                 natural = rotated ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+                // A screenshot of a Retina screen has 2 or 3 pixels for each point (144 or 216 DPI). At one pixel for each point it is too large and not sharp.
+                // ponytail: only these two values. A scan with 300 DPI stays as it is.
+                if let dpi = props[kCGImagePropertyDPIWidth] as? CGFloat, [144, 216].contains(dpi.rounded()) {
+                    natural = CGSize(width: natural.width * 72 / dpi, height: natural.height * 72 / dpi)
+                }
+                // Mac: macOS shows an iPad app at 77 % (no setting turns that off for a window that can change its size).
+                // So one pixel of the picture gets 1 / 0.77 points: then it is one pixel of the screen, and the picture is sharp while it fits in the text column.
+                if Platform.isMac { natural = CGSize(width: natural.width / 0.77, height: natural.height / 0.77) }
             }
             // ImageIO cannot read SVG. The hidden web view can.
             var svg: Data?
@@ -280,7 +293,7 @@ final class BlockHost {
             DispatchQueue.main.async {
                 let done = { (image: UIImage?, size: CGSize) in
                     self.loading.remove(key)
-                    if let image { self.images.setObject(image, forKey: key as NSString); self.sizes[key] = size; self.files[key] = file }
+                    if let image { self.keep(image, key); self.sizes[key] = size; self.files[key] = file }
                     else { self.failed.insert(key) }
                     self.onResize?(key)
                 }

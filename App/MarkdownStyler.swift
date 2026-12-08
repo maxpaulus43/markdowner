@@ -24,6 +24,9 @@ struct Theme {
     var family = Settings.fontFamily
     var text = Look.color(.text)
     var heading = Look.color(.heading)
+    var bold = Look.color(.bold)
+    /// The weight of text that is not bold (`UIFont.Weight`, 0 = regular).
+    var weight = UIFont.Weight(Settings.textWeight)
     var marker = Look.marker
     var link = Look.color(.link)
     var quote = Look.color(.quote)
@@ -32,11 +35,12 @@ struct Theme {
 
     func font(size: CGFloat? = nil, bold: Bool = false, italic: Bool = false, mono: Bool = false) -> UIFont {
         let s = size ?? self.size
-        var f = mono ? UIFont.monospacedSystemFont(ofSize: s * 0.9, weight: bold ? .bold : .regular)
-                     : UIFont.systemFont(ofSize: s, weight: bold ? .bold : .regular)
+        var f = mono ? UIFont.monospacedSystemFont(ofSize: s * 0.9, weight: bold ? .bold : weight)
+                     : UIFont.systemFont(ofSize: s, weight: bold ? .bold : weight)
         var traits: UIFontDescriptor.SymbolicTraits = italic ? .traitItalic : []
         if !mono, !family.isEmpty {
-            f = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family]), size: s)
+            // ponytail: iOS takes the nearest weight that the family has. Many families have regular and bold only.
+            f = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: bold ? UIFont.Weight.bold : weight]]), size: s)
             if bold { traits.insert(.traitBold) }
         } else if !mono, design != .default, let d = f.fontDescriptor.withDesign(design) { f = UIFont(descriptor: d, size: 0) }
         if !traits.isEmpty, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(traits)) {
@@ -65,7 +69,8 @@ enum BlockKind {
     case code(text: String, language: String?)
 }
 
-struct Block { let range: NSRange; let kind: BlockKind; let key: String }
+/// `inline`: a picture in a line that also has text. Only its own text hides, and its view sits below that line.
+struct Block { let range: NSRange; let kind: BlockKind; let key: String; var inline = false }
 
 struct HeadingInfo { let level: Int; let title: String; let location: Int }
 
@@ -83,7 +88,7 @@ struct StyledDoc {
         func m(_ r: NSRange) -> NSRange { NSRange(location: r.location + n, length: r.length) }
         ops = ops.map { (m($0.range), $0.attrs) }
         spans = spans.map { Span(reveal: m($0.reveal), markers: $0.markers.map(m), math: $0.math) }
-        blocks = blocks.map { Block(range: m($0.range), kind: $0.kind, key: $0.key) }
+        blocks = blocks.map { Block(range: m($0.range), kind: $0.kind, key: $0.key, inline: $0.inline) }
         headings = headings.map { HeadingInfo(level: $0.level, title: $0.title, location: $0.location + n) }
         topLevel = topLevel.map(m)
     }
@@ -145,6 +150,15 @@ struct StyledDoc {
             let lines = ns.lineRange(for: block.range)
             let tall = NSMutableParagraphStyle(), flat = NSMutableParagraphStyle()
             let h = blockHeight(block)
+            if block.inline {
+                // The line keeps its text. The room for the picture is below the line.
+                // ponytail: a picture in the middle of a sentence also shows below the line. Draw it in the line (as a formula) if users want that.
+                storage.addAttributes(Theme.hidden, range: block.range)
+                let ps = (storage.attribute(.paragraphStyle, at: first.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+                ps.paragraphSpacing += h
+                storage.addAttribute(.paragraphStyle, value: ps, range: first)
+                continue
+            }
             tall.minimumLineHeight = h; tall.maximumLineHeight = h
             flat.maximumLineHeight = 0.01
             storage.addAttributes(Theme.hidden, range: block.range)
@@ -300,7 +314,8 @@ final class MarkdownStyler {
 
     // MARK: - Tree walk
 
-    private struct Ctx { var size: CGFloat; var bold = false; var italic = false; var mono = false }
+    /// `tinted`: the text has its own color (heading, quote, link). Bold text keeps that color.
+    private struct Ctx { var size: CGFloat; var bold = false; var italic = false; var mono = false; var tinted = false }
 
     private func font(_ c: Ctx) -> UIFont { theme.font(size: c.size, bold: c.bold, italic: c.italic, mono: c.mono) }
 
@@ -322,6 +337,7 @@ final class MarkdownStyler {
             var c = ctx
             c.size = theme.size * theme.headingScale[min(max(h.level, 1), 6) - 1]
             c.bold = true
+            c.tinted = true
             let ps = NSMutableParagraphStyle()
             ps.paragraphSpacingBefore = theme.size * 0.4
             add(r, [.font: font(c), .paragraphStyle: ps, .foregroundColor: theme.heading])
@@ -374,7 +390,8 @@ final class MarkdownStyler {
             ps.firstLineHeadIndent = 14; ps.headIndent = 14; ps.lineSpacing = theme.lineGap
             add(r, [.mdDecoration: Decoration.quote(color), .paragraphStyle: ps, .foregroundColor: theme.quote])
             addSpan(reveal: r, markers: markers)
-            for child in q.children { visit(child, ctx) }
+            var c = ctx; c.tinted = true
+            for child in q.children { visit(child, c) }
             if color != .separator, let first = lines.first, let a = match("(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\]", in: first) {
                 add(a.range(at: 1), [.foregroundColor: color, .font: theme.font(size: ctx.size, bold: true)])
             }
@@ -466,14 +483,15 @@ final class MarkdownStyler {
 
         case is Strong:
             var c = ctx; c.bold = true
-            wrap(m, c, [.font: font(c)])
+            wrap(m, c, ctx.tinted ? [.font: font(c)] : [.font: font(c), .foregroundColor: theme.bold])
         case is Emphasis:
             var c = ctx; c.italic = true
             wrap(m, c, [.font: font(c)])
         case is Strikethrough:
             wrap(m, ctx, [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
         case let link as Markdown.Link:
-            wrap(m, ctx, [.foregroundColor: theme.link, .mdLink: link.destination ?? ""])
+            var c = ctx; c.tinted = true
+            wrap(m, c, [.foregroundColor: theme.link, .mdLink: link.destination ?? ""])
         case is InlineCode:
             guard let r = range(m) else { break }
             var c = ctx; c.mono = true
@@ -481,8 +499,10 @@ final class MarkdownStyler {
             var n = 0
             while n < r.length / 2, u[r.location + n] == 96 { n += 1 }
             addSpan(reveal: r, markers: [NSRange(location: r.location, length: n), NSRange(location: NSMaxRange(r) - n, length: n)])
-        case is Image:
-            if let r = range(m) { add(r, [.foregroundColor: theme.quote]) }
+        case let img as Image:
+            guard let r = range(m) else { break }
+            add(r, [.foregroundColor: theme.quote])
+            doc.blocks.append(Block(range: r, kind: .image(source: img.source ?? "", alt: img.plainText), key: "image:" + (img.source ?? ""), inline: true))
 
         default:
             for child in m.children { visit(child, ctx) }

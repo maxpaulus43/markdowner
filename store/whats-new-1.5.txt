@@ -1,5 +1,15 @@
 Command palette. Open it from the contents menu, or press Shift-Command-P. Type some letters of a command, then press Return.
 
+Colors and Font (in Settings):
+- Save a Custom theme with a name. You can keep many themes.
+- A new color for bold text.
+- Weight: make the text thinner or thicker.
+
+Pictures:
+- A picture in a line with text now shows, below that line.
+- A pasted screenshot stays a PNG, and it is sharp.
+- Fixed: a new picture sometimes showed "Loading image" and did not load.
+
 Keyboard:
 - Each Settings switch has its own keys (Live Preview, Table Editor, Read Only, Linked Checkboxes). See Settings > Keyboard Shortcuts.
 - Tab and Shift-Tab move a list item in and out.

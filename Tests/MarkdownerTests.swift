@@ -36,7 +36,8 @@ final class StylerTests: XCTestCase {
         XCTAssertEqual([text, lang], ["let a = \"s\" // c\n", "swift"])
         XCTAssertEqual(Highlighter.tokens("let a = \"s\" // c", language: "swift").map(\.range.location), [0, 8, 12])
         // A theme with a wrong number of colors falls back to the system colors without a message.
-        for t in Look.presets { XCTAssertEqual(t.colors.count, Look.Part.allCases.count, t.name) }
+        // The fixed themes have no number for `bold`: `Look.load` gives it the text color.
+        for t in Look.presets { XCTAssertEqual(t.colors.count, Look.Part.bold.rawValue, t.name) }
     }
 
     /// A table inside a list item has spaces before it. The whole first line must get the height of the table view.
@@ -73,6 +74,10 @@ final class StylerTests: XCTestCase {
         XCTAssertEqual([src, alt], ["pic.png", "alt"])
         guard case .mermaid(let code) = d.blocks[2].kind else { return XCTFail("no mermaid") }
         XCTAssertTrue(code.contains("A-->B"))
+        // A picture in a line with text: only the picture text is the block.
+        let i = style("- see: ![](a.png)\n")
+        XCTAssertEqual(i.blocks.map(\.range), [NSRange(location: 7, length: 10)])
+        XCTAssertEqual(i.blocks.first?.inline, true)
     }
 
     func testMath() {

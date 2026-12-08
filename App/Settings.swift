@@ -11,6 +11,8 @@ enum Settings {
     static var fontFamily: String { d.integer(forKey: "font") == 4 ? d.string(forKey: "fontFamily") ?? "Georgia" : "" }
     /// The air between the lines of a paragraph, as a part of the text size.
     static var lineGap: CGFloat { d.object(forKey: "lineGap") == nil ? 0.1 : d.double(forKey: "lineGap") }
+    /// How thick the lines of the letters are, as a `UIFont.Weight` number: -0.6 thin, -0.4 light, 0 regular, 0.23 medium. Bold text stays bold.
+    static var textWeight: CGFloat { d.double(forKey: "textWeight") }
     static var textScale: CGFloat { let v = d.double(forKey: "textScale"); return v == 0 ? 1 : v }
     static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
@@ -27,7 +29,7 @@ enum Settings {
         EditorCommands.pictureFolder(mode: d.integer(forKey: "pictureFolder"), custom: d.string(forKey: "pictureFolderName") ?? "", note: note)
     }
     /// Changes when the editor must draw the text again.
-    static var textSignature: String { "\(d.integer(forKey: "font")) \(fontFamily) \(textScale) \(lineGap) \(livePreview) \(richTables) \(readOnly) \(Look.name) \(Look.name == "Custom" ? Look.custom : [])" }
+    static var textSignature: String { "\(d.integer(forKey: "font")) \(fontFamily) \(textScale) \(textWeight) \(lineGap) \(livePreview) \(richTables) \(readOnly) \(Look.name) \(Look.stored)" }
 
     static var licenses: String { Bundle.main.url(forResource: "Licenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 
@@ -51,11 +53,11 @@ enum Settings {
 /// The colors of the note. Theme "" = Apple's colors (light and dark). All other themes have fixed colors.
 enum Look {
     enum Part: Int, CaseIterable {
-        case background, text, heading, link, quote, code, accent, comment, keyword, string, number
-        var label: String { ["Background", "Text", "Headings", "Links", "Quotes", "Code Background", "Accent", "Comments", "Keywords", "Strings", "Numbers"][rawValue] }
-        var system: UIColor { [.systemBackground, .label, .label, .link, .secondaryLabel, .secondarySystemBackground, .systemBlue, .systemGray, .systemPurple, .systemRed, .systemBlue][rawValue] }
+        case background, text, heading, link, quote, code, accent, comment, keyword, string, number, bold
+        var label: String { ["Background", "Text", "Headings", "Links", "Quotes", "Code Background", "Accent", "Comments", "Keywords", "Strings", "Numbers", "Bold"][rawValue] }
+        var system: UIColor { [.systemBackground, .label, .label, .link, .secondaryLabel, .secondarySystemBackground, .systemBlue, .systemGray, .systemPurple, .systemRed, .systemBlue, .label][rawValue] }
     }
-    /// One number for each `Part`, in that sequence.
+    /// One number for each `Part`, in that sequence. No number for `bold`: it is the text color (see `load`).
     static let presets: [(name: String, colors: [Int])] = [
         ("Solarized Light", [0xfdf6e3, 0x586e75, 0xcb4b16, 0x268bd2, 0x839496, 0xeee8d5, 0x2aa198, 0x93a1a1, 0x859900, 0x2aa198, 0xd33682]),
         ("Catppuccin Latte", [0xeff1f5, 0x4c4f69, 0x8839ef, 0x1e66f5, 0x6c6f85, 0xe6e9ef, 0x1e66f5, 0x9ca0b0, 0x8839ef, 0x40a02b, 0xfe640b]),
@@ -64,8 +66,12 @@ enum Look {
         ("Tokyo Night", [0x1a1b26, 0xc0caf5, 0x7aa2f7, 0x7dcfff, 0x9aa5ce, 0x24283b, 0xbb9af7, 0x565f89, 0xbb9af7, 0x9ece6a, 0xff9e64]),
     ]
     static var name: String { UserDefaults.standard.string(forKey: "theme") ?? "" }
-    /// ponytail: one custom theme. Make it a list with names when a user wants to keep more than one.
+    /// The theme that the user changes now. "Save Theme…" puts a copy with a name in `saved`.
     static var custom: [Int] { UserDefaults.standard.array(forKey: "customTheme") as? [Int] ?? [] }
+    /// The themes that the user saved: name to numbers.
+    static var saved: [String: [Int]] { UserDefaults.standard.dictionary(forKey: "themes") as? [String: [Int]] ?? [:] }
+    /// The numbers of the theme in use. Empty for the System theme.
+    static var stored: [Int] { name == "Custom" ? custom : presets.first { $0.name == name }?.colors ?? saved[name] ?? [] }
 
     private(set) static var colors = load()
     /// Call after the theme setting changed.
@@ -137,7 +143,8 @@ enum Look {
     }
 
     private static func load() -> [UIColor] {
-        let hex = name == "Custom" ? custom : presets.first { $0.name == name }?.colors ?? []
+        var hex = stored
+        if hex.count == Part.bold.rawValue { hex.append(hex[Part.text.rawValue]) } // fixed themes, and themes from before the Bold color
         guard hex.count == Part.allCases.count else { return Part.allCases.map(\.system) }
         return hex.map { UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
     }
@@ -156,11 +163,31 @@ struct ThemePage: View {
     @AppStorage("font") private var font = 0
     @AppStorage("fontFamily") private var fontFamily = "Georgia"
     @AppStorage("lineGap") private var lineGap = 0.1
+    @AppStorage("textWeight") private var weight = 0.0
     @State private var colors = Look.colors
+    @State private var saved = Look.saved
+    @State private var naming = false
+    @State private var newName = ""
     @Environment(\.colorScheme) private var scheme
 
     private func c(_ part: Look.Part) -> Color { Color(colors[part.rawValue]) }
     private func pick(_ theme: String) { name = theme; Look.reload(); colors = Look.colors }
+    private func row(_ t: String) -> some View {
+        Button { pick(t) } label: {
+            HStack {
+                Text(t.isEmpty ? "System" : t)
+                Spacer()
+                if t == name { Image(systemName: "checkmark").foregroundStyle(.tint) }
+            }
+        }.tint(.primary)
+    }
+    /// The colors of a deleted theme stay on screen as the Custom theme.
+    private func delete(_ t: String) {
+        if t == name { UserDefaults.standard.set(saved[t], forKey: "customTheme"); pick("Custom") }
+        saved[t] = nil
+        UserDefaults.standard.set(saved, forKey: "themes")
+    }
+    private var cleanName: String { newName.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         let theme = Theme()
@@ -169,7 +196,7 @@ struct ThemePage: View {
             Section {
                 VStack(alignment: .leading, spacing: 6 + 17 * lineGap) {
                     Text("Trip to the Lake").font(f(1.45, true, false)).foregroundStyle(c(.heading))
-                    (Text("Pack the tent and read the ") + Text("checklist").foregroundColor(c(.link)) + Text(" first."))
+                    (Text("Pack the ") + Text("tent").font(f(1, true, false)).foregroundColor(c(.bold)) + Text(" and read the ") + Text("checklist").foregroundColor(c(.link)) + Text(" first."))
                         .font(f(1, false, false)).foregroundStyle(c(.text))
                     HStack(spacing: 8) {
                         Rectangle().fill(Color(.separator)).frame(width: 3)
@@ -191,15 +218,14 @@ struct ThemePage: View {
                 .accessibilityLabel("Sample of the theme")
             }
             Section("Theme") {
-                ForEach([""] + Look.presets.map(\.name) + ["Custom"], id: \.self) { t in
-                    Button { pick(t) } label: {
-                        HStack {
-                            Text(t.isEmpty ? "System" : t)
-                            Spacer()
-                            if t == name { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                        }
-                    }.tint(.primary)
+                ForEach([""] + Look.presets.map(\.name), id: \.self) { row($0) }
+                ForEach(saved.keys.sorted(), id: \.self) { t in
+                    row(t)
+                        .swipeActions { Button("Delete", role: .destructive) { delete(t) } }
+                        .contextMenu { Button("Delete", role: .destructive) { delete(t) } }
                 }
+                row("Custom")
+                if name == "Custom" { Button("Save Theme…") { newName = ""; naming = true } }
                 if name.isEmpty {
                     Picker("Light or Dark", selection: $appearance) {
                         Text("Same as Phone").tag(0)
@@ -219,7 +245,7 @@ struct ThemePage: View {
             } header: {
                 Text("Colors")
             } footer: {
-                Text("A change of a color makes the theme Custom. It starts from the theme that you see now.")
+                Text("A change of a color makes the theme Custom. It starts from the theme that you see now. \"Save Theme…\" keeps the Custom theme with a name.")
             }
             Section("Font") {
                 Picker("Font", selection: $font) {
@@ -234,10 +260,25 @@ struct ThemePage: View {
                         ForEach(UIFont.familyNames.sorted(), id: \.self) { Text($0).font(.custom($0, size: 17)).tag($0) }
                     }.pickerStyle(.navigationLink)
                 }
+                Picker("Weight", selection: $weight) {
+                    Text("Thin").tag(-0.6)
+                    Text("Light").tag(-0.4)
+                    Text("Regular").tag(0.0)
+                    Text("Medium").tag(0.23)
+                }
                 Stepper("Line Gap: \(Int((lineGap * 100).rounded())) %", value: $lineGap, in: 0...0.6, step: 0.05)
             }
         }
         .navigationTitle("Colors and Font")
+        .alert("Save Theme", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                saved[cleanName] = Look.custom // the same name again writes over that theme
+                UserDefaults.standard.set(saved, forKey: "themes")
+                pick(cleanName)
+            }.disabled(cleanName.isEmpty || (["Custom", "System"] + Look.presets.map(\.name)).contains(cleanName))
+            Button("Cancel", role: .cancel) {}
+        }
     }
 }
 
