@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 import QuickLook
 import PhotosUI
 import UniformTypeIdentifiers
@@ -127,11 +128,37 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         return b
     }()
     private lazy var doneButton = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.textView.resignFirstResponder() })
+    /// Edit mode: with Read Only on, the pencil turns it off and gives the keyboard; the checkmark turns it on again.
+    /// ponytail: the pencil changes the Read Only setting itself. If the app stops in edit mode, Read Only stays off.
+    private var editMode = false
+    private lazy var editButton: UIBarButtonItem = {
+        let b = UIBarButtonItem(image: UIImage(systemName: "pencil"), primaryAction: UIAction { [weak self] _ in self?.setEditMode(true) })
+        b.accessibilityLabel = "Edit"
+        return b
+    }()
+    private lazy var checkButton: UIBarButtonItem = {
+        let b = UIBarButtonItem(image: UIImage(systemName: "checkmark"), primaryAction: UIAction { [weak self] _ in self?.setEditMode(false) })
+        b.accessibilityLabel = "Stop Editing"
+        return b
+    }()
+    private func setEditMode(_ on: Bool) {
+        editMode = on
+        UserDefaults.standard.set(!on, forKey: "readOnly")
+        applyReadOnly()
+        if on { textView.becomeFirstResponder() }
+    }
+    /// The buttons at the top right, for the state of the note.
+    private func showButtons() {
+        if Settings.readOnly { editMode = false }
+        let first = editMode ? checkButton : textView.isFirstResponder ? doneButton : settingsButton
+        navigationItem.rightBarButtonItems = [first, tocButton, shareButton] + (Settings.readOnly ? [editButton] : [])
+    }
     private lazy var tocButton: UIBarButtonItem = {
         let b = UIBarButtonItem(image: UIImage(systemName: "list.bullet.indent"), menu: UIMenu(title: "Contents", children: [
             UIDeferredMenuElement.uncached { [weak self] done in
                 var find = [UIAction(title: "Find in Note", image: UIImage(systemName: "magnifyingglass")) { _ in self?.find(replace: false) }]
                 if !Settings.readOnly { find.append(UIAction(title: "Find and Replace", image: UIImage(systemName: "arrow.left.arrow.right")) { _ in self?.find(replace: true) }) }
+                find.append(UIAction(title: "Command Palette", image: UIImage(systemName: "command")) { _ in self?.showPalette() })
                 done([UIMenu(options: .displayInline, children: find)] + (self?.tocActions() ?? []))
             }]))
         b.accessibilityLabel = "Table of contents"
@@ -227,7 +254,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         // In the sidebar layout the list is the way back. A note opened from a link keeps its back button.
         let inSidebar = splitViewController is SidebarController && navigationController?.viewControllers.first === self
         if !inSidebar { navigationItem.leftBarButtonItem = close }
-        navigationItem.rightBarButtonItems = [settingsButton, tocButton, shareButton]
+        showButtons()
 
         // Swipe from the left edge = back button.
         let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwipe))
@@ -240,6 +267,8 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         tap.delegate = self
         textView.addGestureRecognizer(tap)
         textView.addInteraction(UIContextMenuInteraction(delegate: self)) // long press on a link
+        // Mac: a drag with the mouse selects text. It does not move the page. The scroll with two fingers and the wheel stay.
+        if Platform.isMac { textView.panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)] }
         textView.inputAccessoryView = bar
 
         textView.delegate = self
@@ -367,6 +396,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         textView.isEditable = !Settings.readOnly
         textView.inputAccessoryView = Settings.readOnly ? nil : bar
         if Settings.readOnly { textView.resignFirstResponder() }
+        showButtons()
     }
 
     @objc private func settingsChanged() {
@@ -654,13 +684,13 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     func textViewDidBeginEditing(_ textView: UITextView) {
-        navigationItem.rightBarButtonItems = [doneButton, tocButton, shareButton]
+        showButtons()
         overlays.values.forEach { ($0 as? TableEditor)?.clearSelection() }
         updateReveal()
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
-        navigationItem.rightBarButtonItems = [settingsButton, tocButton, shareButton]
+        showButtons()
         textView.inputView = nil // next time: letters first
         updateReveal()
     }
@@ -804,7 +834,11 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         case .cmd(.photo): pickPhoto()
         case .cmd(.find): find(replace: false)
         case .cmd(.findReplace): find(replace: true)
-        case .cmd(.sidebar): break // `SidebarController` has this key
+        case .cmd(.sidebar): (splitViewController as? SidebarController)?.toggleList()
+        case .cmd(.palette): showPalette()
+        case .cmd(let c) where Shortcut.toggles[c] != nil:
+            Settings.toggle(Shortcut.toggles[c]!) // `settingsChanged` does the rest
+            return
         case .cmd(let c):
             perform(EditorCommands.edit(c, in: textView.textStorage.string as NSString, selection: textView.selectedRange))
             // A new table: go straight into its first cell.
@@ -828,7 +862,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     override var keyCommands: [UIKeyCommand]? {
         // Find works with no cursor in the note too, and in read only (the system has Command-F only while the text view has the keyboard).
         let all = Shortcut.current
-        let find = all.filter { $0.command == .find || $0.command == .findReplace }.map { $0.keyCommand(#selector(shortcut)) }
+        let find = all.filter { Shortcut.app.contains($0.command) && $0.command != .sidebar }.map { $0.keyCommand(#selector(shortcut)) }
         guard textView.isFirstResponder, !Settings.readOnly else { return find }
         let table = inTable // raw table text (Table Editor off)
         // Tab and Shift-Tab in a list item move it in and out. In other text Tab stays a tab. Not in `Shortcut.all`: the two keys are fixed.
@@ -842,6 +876,28 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         guard loaded else { return }
         textView.becomeFirstResponder()
         textView.findInteraction?.presentFindNavigator(showingReplace: replace && !Settings.readOnly)
+    }
+
+    /// The command palette: all commands that work now, in a sheet with a search field.
+    private func showPalette() {
+        guard loaded, presentedViewController == nil else { return }
+        let typing = textView.isFirstResponder && !Settings.readOnly
+        let table = inTable
+        var items = Shortcut.current.filter { s in
+            if s.command == .palette || (s.command == .sidebar && !(splitViewController is SidebarController)) { return false }
+            if s.command == .findReplace && Settings.readOnly { return false }
+            return Shortcut.app.contains(s.command) || (typing && (!s.table || table))
+        }
+        if typing { items.append(Shortcut(input: "", flags: [], command: .photo)) }
+        let sheet = UIHostingController(rootView: Palette(items: items) { [weak self] c in
+            self?.dismiss(animated: true) {
+                guard let self else { return }
+                if typing { self.textView.becomeFirstResponder() }
+                if let c { self.press(.cmd(c)) }
+            }
+        })
+        if let s = sheet.sheetPresentationController { s.detents = [.medium(), .large()] }
+        present(sheet, animated: true)
     }
 
     @objc private func shortcut(_ k: UIKeyCommand) {

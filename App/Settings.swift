@@ -16,6 +16,9 @@ enum Settings {
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
+    /// A switch by its key (`Shortcut.toggles`). All of them are on by default, but Read Only.
+    static func isOn(_ key: String) -> Bool { d.object(forKey: key) as? Bool ?? (key != "readOnly") }
+    static func toggle(_ key: String) { d.set(!isOn(key), forKey: key) }
     /// iPad and Mac only (a Mac runs the iPad app).
     /// On by default on the iPad and the Mac, off by default on the iPhone.
     static var sidebar: Bool { d.object(forKey: "sidebar") == nil || d.bool(forKey: "sidebar") }
@@ -381,6 +384,41 @@ struct ShortcutsPage: View {
             .padding()
             .presentationDetents([.medium])
         }
+    }
+}
+
+/// The command palette: a search field and the list of commands. Return runs the first one.
+/// ponytail: no arrow keys in the list. Type more letters or tap. Add a selected row when that is not enough.
+struct Palette: View {
+    let items: [Shortcut]
+    let run: (Command?) -> Void // nil = closed with no command
+    @State private var query = ""
+    @FocusState private var typing: Bool
+
+    private var hits: [Shortcut] {
+        query.isEmpty ? items : items.compactMap { s in EditorCommands.fuzzy(query, in: s.label).map { ($0, s) } }.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    var body: some View {
+        List(hits, id: \.label) { s in
+            Button { run(s.command) } label: {
+                HStack {
+                    Text(s.label)
+                    if let key = Shortcut.toggles[s.command], Settings.isOn(key) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                    Spacer()
+                    Text(s.keys).foregroundStyle(.secondary)
+                }
+            }.tint(.primary)
+        }
+        .listStyle(.plain)
+        .safeAreaInset(edge: .top) {
+            HStack {
+                TextField("Command", text: $query).focused($typing).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .onSubmit { run(hits.first?.command) }
+                Button("Cancel") { run(nil) }.keyboardShortcut(.cancelAction)
+            }.padding().background(.bar)
+        }
+        .onAppear { typing = true }
     }
 }
 

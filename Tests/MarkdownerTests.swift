@@ -359,4 +359,11 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertNil(EditorCommands.fuzzy("xyz", in: "Pancakes"))
         XCTAssertNil(EditorCommands.fuzzy("", in: "Pancakes"))
     }
+
+    func testShortcutKeysAreUnique() {
+        // Table shortcuts work only in a table, so they can share keys with nothing but must be unique in the full list too.
+        let keys = Shortcut.all.map(\.keys)
+        XCTAssertEqual(keys.count, Set(keys).count)
+        XCTAssertTrue(Shortcut.toggles.keys.allSatisfy(Shortcut.app.contains))
+    }
 }

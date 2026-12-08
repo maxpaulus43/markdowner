@@ -7,8 +7,8 @@ enum Command {
     case bold, italic, strike, code, link, photo, heading, bullet, numbered, todo, quote, codeBlock, rule, table, date, indent, outdent, lineUp, lineDown
     case rowAbove, rowBelow, colLeft, colRight, deleteRow, deleteCol, rowUp, rowDown, colMoveLeft, colMoveRight
     case alignLeft, alignCenter, alignRight, cellUp, cellDown, cellLeft, cellRight, cellBreak
-    /// Not text edits: the find bar and the sidebar. `Shortcut.app` lists them.
-    case find, findReplace, sidebar
+    /// Not text edits: the find bar, the sidebar, the command palette and the switches of Settings. `Shortcut.app` lists them.
+    case find, findReplace, sidebar, palette, livePreview, tableEditor, readOnly, linkedTodos
 }
 
 /// Pure text functions for the keyboard buttons and the Enter key. No UI.

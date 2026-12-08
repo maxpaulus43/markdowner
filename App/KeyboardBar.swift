@@ -19,6 +19,11 @@ enum Key {
             case .find: return ("magnifyingglass", "", "Find in Note")
             case .findReplace: return ("arrow.left.arrow.right", "", "Find and Replace")
             case .sidebar: return ("sidebar.left", "", "Show or Hide Sidebar")
+            case .palette: return ("command", "", "Command Palette")
+            case .livePreview: return ("eye", "", "Live Preview On or Off")
+            case .tableEditor: return ("tablecells", "", "Table Editor On or Off")
+            case .readOnly: return ("lock", "", "Read Only On or Off")
+            case .linkedTodos: return ("checklist", "", "Linked Checkboxes On or Off")
             case .bold: return ("bold", "", "Bold")
             case .italic: return ("italic", "", "Italic")
             case .strike: return ("strikethrough", "", "Strikethrough")
@@ -103,6 +108,11 @@ struct Shortcut {
         .init(input: "f", flags: .command, command: .find),
         .init(input: "f", flags: [.command, .alternate], command: .findReplace),
         .init(input: "s", flags: [.command, .alternate], command: .sidebar), // the same keys as in Apple Notes
+        .init(input: "p", flags: [.command, .shift], command: .palette),
+        .init(input: "p", flags: [.command, .alternate], command: .livePreview),
+        .init(input: "g", flags: [.command, .alternate], command: .tableEditor),
+        .init(input: "e", flags: [.command, .alternate], command: .readOnly),
+        .init(input: "x", flags: [.command, .alternate], command: .linkedTodos),
         // Table. Return also goes to the next cell (not in this list).
         .init(input: "\t", flags: [], command: .cellRight, table: true),
         .init(input: "\t", flags: .shift, command: .cellLeft, table: true),
@@ -124,8 +134,10 @@ struct Shortcut {
         .init(input: "r", flags: [.control, .command], command: .alignRight, table: true),
     ]
 
-    /// Commands that are not text edits. The editor has find (always, also in read only); `SidebarController` has the sidebar.
-    static let app: Set<Command> = [.find, .findReplace, .sidebar]
+    /// Commands that are not text edits. The editor has them always, also with no cursor and in read only; `SidebarController` has the sidebar.
+    static let app: Set<Command> = [.find, .findReplace, .sidebar, .palette, .livePreview, .tableEditor, .readOnly, .linkedTodos]
+    /// The commands that turn a switch of Settings on and off, with the UserDefaults key of the switch.
+    static let toggles: [Command: String] = [.livePreview: "livePreview", .tableEditor: "richTables", .readOnly: "readOnly", .linkedTodos: "linkedTodos"]
 
     /// The list with the user's changes from Settings. UserDefaults "shortcuts": command name to [modifier flags, key].
     static var current: [Shortcut] {

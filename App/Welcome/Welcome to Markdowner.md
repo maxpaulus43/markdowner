@@ -19,6 +19,7 @@ To get this note again: **Settings → Show Welcome Guide**.
 - [Add a photo](#add-a-photo)
 - [Export](#export)
 - [Find and replace](#find-and-replace)
+- [Command palette](#command-palette)
 - [The keyboard bar](#the-keyboard-bar)
 - [Where your notes are](#where-your-notes-are)
 
@@ -32,7 +33,7 @@ Tap the word **bold** here. The two stars on each side come back. Move the curso
 
 A tap on a code block, a picture or a diagram shows its source text. A table stays a table.
 
-If you want to see the raw text all the time, turn off **Live Preview** in Settings. If you only want to read, turn on **Read Only**.
+If you want to see the raw text all the time, turn off **Live Preview** in Settings. If you only want to read, turn on **Read Only**. Then the pencil at the top starts an edit, and the checkmark stops it.
 
 ## Text styles
 
@@ -175,6 +176,10 @@ The share button at the top makes a PDF file, an HTML file or a Markdown file fr
 ## Find and replace
 
 The button with the lines at the top has **Find in Note** and **Find and Replace**. With a keyboard: Command-F and Option-Command-F. While you search, the note shows its raw text, so you can see each hit.
+
+## Command palette
+
+The button with the lines at the top has **Command Palette**. With a keyboard: Shift-Command-P. Type some letters of a command, then press Return. The list also has the switches of Settings, for example Live Preview and Read Only. Each switch has its own keys (**Settings → Keyboard Shortcuts**).
 
 ## The keyboard bar
 

@@ -48,7 +48,7 @@ final class SidebarController: UISplitViewController {
     override var keyCommands: [UIKeyCommand]? {
         Shortcut.current.filter { $0.command == .sidebar }.map { $0.keyCommand(#selector(toggleList)) }
     }
-    @objc private func toggleList() {
+    @objc func toggleList() {
         if displayMode == .secondaryOnly { show(.primary) } else { hide(.primary) }
     }
 
