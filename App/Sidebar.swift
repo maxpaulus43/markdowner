@@ -1,9 +1,11 @@
 import SwiftUI
+import QuickLook
 import UniformTypeIdentifiers
 
 /// iPad and Mac: the notes folder as a list next to the note (model: Apple Notes).
 /// Experiment (2026-12-07). Settings toggle "Sidebar", default off. It takes the place of the file browser.
-final class SidebarController: UISplitViewController {
+final class SidebarController: UISplitViewController, QLPreviewControllerDataSource {
+    private var previewURL: URL?
     private var pending: (() -> Void)?
     private let model = SidebarModel()
     private let empty = UIViewController()
@@ -19,6 +21,7 @@ final class SidebarController: UISplitViewController {
             preferredSplitBehavior = .overlay
         }
         model.guarded = { [weak self] in self?.guarded($0, $1) }
+        model.preview = { [weak self] in self?.preview($0) }
         let list = SidebarView(model: model, open: { [weak self] in self?.open($0) })
         setViewController(UIHostingController(rootView: list), for: .primary)
         paint()
@@ -84,6 +87,18 @@ final class SidebarController: UISplitViewController {
         }
     }
 
+    /// A picture of the list in Apple's viewer, as a picture of a note (`host.onPreview` in `EditorViewController`).
+    private func preview(_ url: URL) {
+        previewURL = url
+        let viewer = QLPreviewController()
+        viewer.dataSource = self
+        // In a navigation controller: alone, the viewer starts with a black background and no buttons.
+        viewer.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        present(UINavigationController(rootViewController: viewer), animated: true)
+    }
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewURL == nil ? 0 : 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { previewURL! as NSURL }
+
     @discardableResult func proceed() -> Bool {
         guard let work = pending else { return false }
         pending = nil
@@ -111,7 +126,9 @@ struct Entry: Hashable, Identifiable {
     var readable = true
     /// A file the app can open (`types`). All other files show gray: no tap, but the menu works (the owner, 2026-12-07).
     let note: Bool
-    var openable: Bool { note && readable }
+    /// A picture file: a tap shows it in Apple's viewer (the owner, 2026-12-09).
+    let picture: Bool
+    var openable: Bool { (note || picture) && readable }
     var id: URL { url }
     static let types = ["md", "markdown", "txt"]
     /// The name in the list: with the extension (the owner, 2026-12-07).
@@ -123,6 +140,7 @@ struct Entry: Hashable, Identifiable {
         let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isReadableKey, .ubiquitousItemDownloadingStatusKey])
         dir = v?.isDirectory ?? url.hasDirectoryPath
         note = !dir && Entry.types.contains(url.pathExtension.lowercased())
+        picture = !dir && UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
         self.url = url
         cloud = v?.ubiquitousItemDownloadingStatus == .notDownloaded
         readable = v?.isReadable ?? true
@@ -132,6 +150,7 @@ struct Entry: Hashable, Identifiable {
 @Observable final class SidebarModel {
     var stamp = 0 // goes up after each change on disk: the lists read again
     var selected: URL?
+    var preview: (URL) -> Void = { _ in } // shows a picture in Apple's viewer (`SidebarController.preview`)
     var prompt: String? // the title of the name question, while it shows
     var name = ""
     @ObservationIgnored var answer: (String) -> Void = { _ in } // stays after the question closes: the OK button reads it then
@@ -198,6 +217,9 @@ struct Entry: Hashable, Identifiable {
 private func notes(in folder: URL) async -> (entries: [Entry], problem: String?) {
     // Off the main thread: a network drive can be slow.
     await Task.detached {
+        #if DEBUG
+        Thread.sleep(forTimeInterval: UserDefaults.standard.double(forKey: "slowFolder")) // `-slowFolder 3` acts as a slow network drive
+        #endif
         // Through the file coordinator: a folder of the Files app (network drive, iCloud Drive) loads its contents when the app asks this way.
         // A plain read gave an empty list for a folder on a network drive on the owner's iPhone (2026-12-07).
         var result: Result<[URL], Error> = .success([])
@@ -275,10 +297,12 @@ private struct SidebarView: View {
     @State private var query = ""
     @State private var docs: [Doc]?
     @State private var hits: [Hit] = []
+    @State private var loaded = false // false until the first read of the notes folder is done
 
     private func load() async {
         if root == nil { root = await Task.detached { NotesFolder.restore() }.value }
         if let root { (items, problem) = await notes(in: root) }
+        if !Task.isCancelled { loaded = true }
         docs = nil // the search reads the folder again
     }
 
@@ -294,7 +318,9 @@ private struct SidebarView: View {
 
     var body: some View {
         List(selection: $model.selected) {
-            if root == nil {
+            // A network drive can need some seconds: without this the list looks empty or frozen.
+            if !loaded { Loading() }
+            else if root == nil {
                 Button("Choose Notes Folder…") { pickNote = false; picking = true }
                 Button("Open Note…") { pickNote = true; picking = true }
             }
@@ -302,7 +328,7 @@ private struct SidebarView: View {
             if let problem {
                 Text("Cannot read the notes folder. \(problem)").font(.callout).foregroundStyle(.secondary).selectionDisabled()
                 Button("Try Again") { model.stamp += 1 }
-            } else if root != nil, items.isEmpty, query.isEmpty {
+            } else if loaded, root != nil, items.isEmpty, query.isEmpty {
                 // iOS gives apps an empty list for a folder on some network drives, with no error (see AGENTS.md). The Files browser can show it.
                 Text(root?.path.contains("/LiveFiles/") == true
                      ? "iOS shows no files in this network drive folder. This is a known problem of iOS with some network drives. To open your notes, turn off Sidebar in Settings."
@@ -350,6 +376,8 @@ private struct SidebarView: View {
             Task {
                 await Task.detached { NotesFolder.save(url) }.value
                 root = url
+                items = []
+                loaded = false
                 model.stamp += 1
             }
         }
@@ -416,6 +444,14 @@ private struct SearchField: ViewModifier {
     }
 }
 
+/// The row that shows while a folder loads.
+private struct Loading: View {
+    var body: some View {
+        HStack(spacing: 8) { ProgressView().id(UUID()); Text("Loading…").foregroundStyle(.secondary) } // a new id: a spinner in a list row stops after the row is used again
+            .selectionDisabled()
+    }
+}
+
 private struct Rows: View {
     let entries: [Entry]
     let model: SidebarModel
@@ -440,15 +476,18 @@ private struct NoteRow: View {
                     if !line.isEmpty { Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                     if !folder.isEmpty { Text(folder).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
                 }
-            } icon: { Image(systemName: entry.note ? "doc.text" : "doc") }
+            } icon: { Image(systemName: entry.note ? "doc.text" : entry.picture ? "photo" : "doc") }
             Spacer()
             // Not on this device yet: the note loads from iCloud when the user opens it.
             if entry.cloud { Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary).accessibilityLabel("In iCloud") }
         }
         .opacity(entry.openable ? (entry.cloud ? 0.6 : 1) : 0.35)
         .tag(entry.url)
-        .selectionDisabled(!entry.openable) // the app cannot open it: no tap
+        .selectionDisabled(!entry.openable || entry.picture) // the app cannot open it: no tap. A picture is not a note: its tap is below.
+        .contentShape(Rectangle())
+        .gesture(entry.picture && entry.openable ? TapGesture().onEnded { model.preview(entry.url) } : nil) // nil: a note keeps the tap of the list
         .contextMenu {
+            if entry.picture, entry.openable { Button("View", systemImage: "eye") { model.preview(entry.url) } }
             // New items go next to this note.
             Button("New Note", systemImage: "square.and.pencil") { model.create(in: entry.url.deletingLastPathComponent(), dir: false) }
             Button("New Folder", systemImage: "folder.badge.plus") { model.create(in: entry.url.deletingLastPathComponent(), dir: true) }
@@ -464,9 +503,10 @@ private struct FolderRow: View {
     let model: SidebarModel
     @State private var open = false
     @State private var items: [Entry] = []
+    @State private var loaded = false
 
     var body: some View {
-        DisclosureGroup(isExpanded: $open) { Rows(entries: items, model: model) } label: {
+        DisclosureGroup(isExpanded: $open) { if loaded { Rows(entries: items, model: model) } else { Loading() } } label: {
             Label(entry.name, systemImage: "folder")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -479,6 +519,6 @@ private struct FolderRow: View {
                 }
         }
         .selectionDisabled() // a folder is not a note: a tap only opens and closes it
-        .task(id: "\(open) \(model.stamp)") { if open { items = await notes(in: entry.url).entries } }
+        .task(id: "\(open) \(model.stamp)") { if open { items = await notes(in: entry.url).entries; if !Task.isCancelled { loaded = true } } }
     }
 }

@@ -257,6 +257,11 @@ final class EditorCommandTests: XCTestCase {
 
     func testButtons() {
         XCTAssertEqual(cmd(.bold, "a |||b"), "a **|||**b")
+        // Spaces at the ends of the selection stay outside the marks.
+        let spaced = EditorCommands.edit(.bold, in: "a  b c  d", selection: NSRange(location: 1, length: 7))
+        XCTAssertEqual(spaced?.range, NSRange(location: 3, length: 3))
+        XCTAssertEqual(spaced?.text, "**b c**")
+        XCTAssertEqual(spaced?.selection, NSRange(location: 5, length: 3))
         XCTAssertEqual(cmd(.todo, "a|||"), "- [ ] a|||")
         XCTAssertEqual(cmd(.todo, "- [ ] a|||"), "a|||")
         XCTAssertEqual(cmd(.heading, "# a|||"), "## a|||")

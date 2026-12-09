@@ -87,8 +87,11 @@ final class DecoratedFragment: NSTextLayoutFragment {
         let left = point.x + box.minX + line.locationForCharacter(at: b.index).x
         UIGraphicsPushContext(context)
         if b.kind == "dot" {
-            let dot = "•" as NSString, attrs: [NSAttributedString.Key: Any] = [.font: b.font, .foregroundColor: Look.color(.text)]
-            dot.draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - b.font.lineHeight) / 2), withAttributes: attrs)
+            // 1.5 times the text size (the owner, 2026-12-09), with its middle where the middle of a normal dot is.
+            let big = b.font.withSize(b.font.pointSize * 1.5)
+            let dot = "•" as NSString, attrs: [NSAttributedString.Key: Any] = [.font: big, .foregroundColor: Look.color(.text)]
+            let grow = (dot.size(withAttributes: attrs).width - dot.size(withAttributes: [.font: b.font]).width) / 2
+            dot.draw(at: CGPoint(x: left - grow, y: point.y + box.minY + (box.height - big.lineHeight) / 2), withAttributes: attrs)
         } else if let image = UIImage(systemName: b.kind == "done" ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: b.font.pointSize * 1.35)) {
             let tint = (b.kind == "done" ? Look.color(.accent) : .secondaryLabel).resolvedColor(with: .current)
             image.withTintColor(tint, renderingMode: .alwaysOriginal).draw(at: CGPoint(x: left, y: point.y + box.minY + (box.height - image.size.height) / 2))

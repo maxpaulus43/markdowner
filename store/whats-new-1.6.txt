@@ -1,0 +1,11 @@
+Sidebar:
+- Tap a picture in the list to view it. Touch and hold it for the menu with View.
+- A slow folder (a network drive, for example) shows "Loading" while it loads.
+
+Settings:
+- A new order: Look, Editing, Notes and Files, Keyboard.
+- Text size is now in Colors and Font, with the other font options.
+
+Also:
+- Bullet points are larger.
+- Fixed: bold, italic, strikethrough and code on a selection with a space at its start or end did not work.

@@ -275,6 +275,11 @@ enum EditorCommands {
     }
 
     private static func wrap(_ m: String, _ text: NSString, _ sel: NSRange) -> Edit {
+        // Spaces at the two ends of the selection stay outside the marks: `** a **` is not bold in markdown.
+        var sel = sel
+        let space = CharacterSet.whitespacesAndNewlines
+        while sel.length > 0, let c = UnicodeScalar(text.character(at: sel.location)), space.contains(c) { sel.location += 1; sel.length -= 1 }
+        while sel.length > 0, let c = UnicodeScalar(text.character(at: NSMaxRange(sel) - 1)), space.contains(c) { sel.length -= 1 }
         let n = len(m)
         let before = NSRange(location: sel.location - n, length: n), after = NSRange(location: NSMaxRange(sel), length: n)
         if before.location >= 0, NSMaxRange(after) <= text.length, text.substring(with: before) == m, text.substring(with: after) == m {

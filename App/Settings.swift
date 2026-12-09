@@ -164,6 +164,7 @@ struct ThemePage: View {
     @AppStorage("fontFamily") private var fontFamily = "Georgia"
     @AppStorage("lineGap") private var lineGap = 0.1
     @AppStorage("textWeight") private var weight = 0.0
+    @AppStorage("textScale") private var textScale = 1.0
     @State private var colors = Look.colors
     @State private var saved = Look.saved
     @State private var naming = false
@@ -191,7 +192,7 @@ struct ThemePage: View {
 
     var body: some View {
         let theme = Theme()
-        let f = { (k: CGFloat, bold: Bool, mono: Bool) in Font(theme.font(size: 17 * k, bold: bold, mono: mono) as CTFont) }
+        let f = { (k: CGFloat, bold: Bool, mono: Bool) in Font(theme.font(size: 17 * k * textScale, bold: bold, mono: mono) as CTFont) }
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 6 + 17 * lineGap) {
@@ -234,19 +235,6 @@ struct ThemePage: View {
                     }.pickerStyle(.segmented)
                 }
             }
-            Section {
-                ForEach(Look.Part.allCases, id: \.rawValue) { part in
-                    ColorPicker(part.label, selection: Binding(get: { c(part) }, set: { new in
-                        colors[part.rawValue] = UIColor(new)
-                        UserDefaults.standard.set(colors.map { Look.hex($0, dark: scheme == .dark) }, forKey: "customTheme")
-                        pick("Custom")
-                    }), supportsOpacity: false)
-                }
-            } header: {
-                Text("Colors")
-            } footer: {
-                Text("A change of a color makes the theme Custom. It starts from the theme that you see now. \"Save Theme…\" keeps the Custom theme with a name.")
-            }
             Section("Font") {
                 Picker("Font", selection: $font) {
                     Text("System").tag(0)
@@ -266,7 +254,21 @@ struct ThemePage: View {
                     Text("Regular").tag(0.0)
                     Text("Medium").tag(0.23)
                 }
+                Stepper("Size: \(Int((textScale * 100).rounded())) %", value: $textScale, in: 0.8...1.6, step: 0.1)
                 Stepper("Line Gap: \(Int((lineGap * 100).rounded())) %", value: $lineGap, in: 0...0.6, step: 0.05)
+            }
+            Section {
+                ForEach(Look.Part.allCases, id: \.rawValue) { part in
+                    ColorPicker(part.label, selection: Binding(get: { c(part) }, set: { new in
+                        colors[part.rawValue] = UIColor(new)
+                        UserDefaults.standard.set(colors.map { Look.hex($0, dark: scheme == .dark) }, forKey: "customTheme")
+                        pick("Custom")
+                    }), supportsOpacity: false)
+                }
+            } header: {
+                Text("Colors")
+            } footer: {
+                Text("A change of a color makes the theme Custom. It starts from the theme that you see now. \"Save Theme…\" keeps the Custom theme with a name.")
             }
         }
         .navigationTitle("Colors and Font")
@@ -285,7 +287,6 @@ struct ThemePage: View {
 struct SettingsView: View {
     var showGuide: () -> Void = {}
     @AppStorage("theme") private var theme = ""
-    @AppStorage("textScale") private var textScale = 1.0
     @AppStorage("livePreview") private var livePreview = true
     @AppStorage("richTables") private var richTables = true
     @AppStorage("linkedTodos") private var linkedTodos = true
@@ -302,7 +303,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Theme") {
+                // Order (the owner, 2026-12-09): how a note looks, how it edits, where the files are, then the keyboard.
+                // A switch with a help text is its own section: one section has only one footer.
+                Section("Look") {
                     NavigationLink { ThemePage() } label: { LabeledContent("Colors and Font", value: theme.isEmpty ? "System" : theme) }
                     Picker("App Icon", selection: $darkIcon) {
                         Text("Light").tag(false)
@@ -310,15 +313,13 @@ struct SettingsView: View {
                     }
                     .onChange(of: darkIcon) { _, dark in UIApplication.shared.setAlternateIconName(dark ? "AppIconDark" : nil) }
                 }
-                Section("Text") {
-                    Stepper("Size: \(Int((textScale * 100).rounded())) %", value: $textScale, in: 0.8...1.6, step: 0.1)
+                Section {
                     Toggle("Live Preview", isOn: $livePreview)
                     Toggle("Table Editor", isOn: $richTables).disabled(!livePreview)
-                }
-                Section {
-                    Toggle("Read Only", isOn: $readOnly)
+                } header: {
+                    Text("Editing")
                 } footer: {
-                    Text("Notes open for reading only. The keyboard stays away. You can select and copy text.")
+                    Text("Live Preview hides the markdown marks until the cursor is in them. Table Editor lets you type in the cells of a table.")
                 }
                 Section {
                     Toggle("Linked Checkboxes", isOn: $linkedTodos)
@@ -326,16 +327,21 @@ struct SettingsView: View {
                     Text("A tick on an item also ticks the items nested below it. An item with nested items is ticked when all of them are ticked.")
                 }
                 Section {
+                    Toggle("Read Only", isOn: $readOnly)
+                } footer: {
+                    Text("Notes open for reading only. The keyboard stays away. You can select and copy text.")
+                }
+                Section {
                     Button(folder.isEmpty ? "Choose Notes Folder…" : "Change Notes Folder…") { picking = true }
                 } header: {
-                    Text("Notes Folder")
+                    Text("Notes and Files")
                 } footer: {
-                    Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Now: \(folder)")
+                    Text(folder.isEmpty ? "Pick the folder that holds your notes. Then the pictures next to a note can load." : "Notes folder now: \(folder)")
                 }
                 Section {
                     Toggle("Sidebar", isOn: $sidebar)
                 } footer: {
-                    Text("Experiment. The notes folder shows as a list \(Platform.isPhone ? "that slides over the note" : "next to the note"). The change shows when you close Settings.")
+                    Text("The notes folder shows as a list \(Platform.isPhone ? "that slides over the note" : "next to the note"). The change shows when you close Settings.")
                 }
                 Section {
                     Picker("New Pictures", selection: $pictureFolder) {
@@ -353,6 +359,8 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink("Keyboard Shortcuts") { ShortcutsPage() }
+                } header: {
+                    Text("Keyboard")
                 } footer: {
                     Text("For a keyboard that you connect to the iPhone or iPad.")
                 }
