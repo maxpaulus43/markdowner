@@ -1,3 +1,8 @@
+Export:
+- EPUB: the note as a book file, with a contents list from the headings.
+- Copy as Image: the note as one long picture on the clipboard.
+- Copy as Rich Text: paste the note with its format in Mail, Notes and other apps.
+
 Tables:
 - Paste into cells. Touch and hold a cell and tap Paste. Text with many cells (from a spreadsheet, for example) fills the cells to the right and below.
 - Copy and Paste for a row or a column: tap its handle two times.
