@@ -53,11 +53,11 @@ enum Settings {
 /// The colors of the note. Theme "" = Apple's colors (light and dark). All other themes have fixed colors.
 enum Look {
     enum Part: Int, CaseIterable {
-        case background, text, heading, link, quote, code, accent, comment, keyword, string, number, bold
-        var label: String { ["Background", "Text", "Headings", "Links", "Quotes", "Code Background", "Accent", "Comments", "Keywords", "Strings", "Numbers", "Bold"][rawValue] }
-        var system: UIColor { [.systemBackground, .label, .label, .link, .secondaryLabel, .secondarySystemBackground, .systemBlue, .systemGray, .systemPurple, .systemRed, .systemBlue, .label][rawValue] }
+        case background, text, heading, link, quote, code, accent, comment, keyword, string, number, bold, codeText
+        var label: String { ["Background", "Text", "Headings", "Links", "Quotes", "Code Background", "Accent", "Comments", "Keywords", "Strings", "Numbers", "Bold", "Code Text"][rawValue] }
+        var system: UIColor { [.systemBackground, .label, .label, .link, .secondaryLabel, .secondarySystemBackground, .systemBlue, .systemGray, .systemPurple, .systemRed, .systemBlue, .label, .label][rawValue] }
     }
-    /// One number for each `Part`, in that sequence. No number for `bold`: it is the text color (see `load`).
+    /// One number for each `Part`, in that sequence. No number for `bold` and `codeText`: they are the text color (see `load`).
     static let presets: [(name: String, colors: [Int])] = [
         ("Solarized Light", [0xfdf6e3, 0x586e75, 0xcb4b16, 0x268bd2, 0x839496, 0xeee8d5, 0x2aa198, 0x93a1a1, 0x859900, 0x2aa198, 0xd33682]),
         ("Catppuccin Latte", [0xeff1f5, 0x4c4f69, 0x8839ef, 0x1e66f5, 0x6c6f85, 0xe6e9ef, 0x1e66f5, 0x9ca0b0, 0x8839ef, 0x40a02b, 0xfe640b]),
@@ -144,7 +144,8 @@ enum Look {
 
     private static func load() -> [UIColor] {
         var hex = stored
-        if hex.count == Part.bold.rawValue { hex.append(hex[Part.text.rawValue]) } // fixed themes, and themes from before the Bold color
+        // Fixed themes, and themes from before the Bold color and the Code Text color: these two are the text color.
+        while hex.count >= Part.bold.rawValue, hex.count < Part.allCases.count { hex.append(hex[Part.text.rawValue]) }
         guard hex.count == Part.allCases.count else { return Part.allCases.map(\.system) }
         return hex.map { UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
     }
@@ -209,7 +210,7 @@ struct ThemePage: View {
                     }
                     (Text("let ").foregroundColor(c(.keyword)) + Text("days = ") + Text("3").foregroundColor(c(.number))
                         + Text(" + ") + Text("\"two\"").foregroundColor(c(.string)) + Text(" // sum").foregroundColor(c(.comment)))
-                        .font(f(1, false, true)).foregroundStyle(c(.text))
+                        .font(f(1, false, true)).foregroundStyle(c(.codeText))
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(c(.code), in: RoundedRectangle(cornerRadius: 8))
                 }

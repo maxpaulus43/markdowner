@@ -1,3 +1,14 @@
+Tables:
+- Paste into cells. Touch and hold a cell and tap Paste. Text with many cells (from a spreadsheet, for example) fills the cells to the right and below.
+- Copy and Paste for a row or a column: tap its handle two times.
+- Fixed: Undo after a table change could stop the app on a Mac.
+
+Paste:
+- Formatted text (from a web page, Google Docs or Word) becomes markdown.
+
+Themes:
+- A new color: Code Text.
+
 Sidebar:
 - Tap a picture in the list to view it. Touch and hold it for the menu with View.
 - A slow folder (a network drive, for example) shows "Loading" while it loads.
@@ -7,5 +18,6 @@ Settings:
 - Text size is now in Colors and Font, with the other font options.
 
 Also:
+- Mac: the pointer is a hand above a link. Command-click follows a link.
 - Bullet points are larger.
 - Fixed: bold, italic, strikethrough and code on a selection with a space at its start or end did not work.

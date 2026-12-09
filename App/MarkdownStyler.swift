@@ -31,6 +31,7 @@ struct Theme {
     var link = Look.color(.link)
     var quote = Look.color(.quote)
     var codeBackground = Look.color(.code)
+    var codeText = Look.color(.codeText)
     var headingScale: [CGFloat] = [1.7, 1.45, 1.25, 1.1, 1, 1]
 
     func font(size: CGFloat? = nil, bold: Bool = false, italic: Bool = false, mono: Bool = false) -> UIFont {
@@ -408,7 +409,7 @@ final class MarkdownStyler {
                 break
             }
             // Reading: an overlay view that scrolls sideways. Cursor inside: raw text with the same colors.
-            add(r, [.font: theme.font(size: ctx.size, mono: true), .mdDecoration: Decoration.code])
+            add(r, [.font: theme.font(size: ctx.size, mono: true), .mdDecoration: Decoration.code, .foregroundColor: theme.codeText])
             let lines = lineRanges(in: r)
             var body = r
             if let first = lines.first, lines.count > 1, match("^[ \\t]*(```|~~~)", in: first) != nil {
@@ -495,7 +496,7 @@ final class MarkdownStyler {
         case is InlineCode:
             guard let r = range(m) else { break }
             var c = ctx; c.mono = true
-            add(r, [.font: font(c), .backgroundColor: Look.codeFill])
+            add(r, ctx.tinted ? [.font: font(c), .backgroundColor: Look.codeFill] : [.font: font(c), .backgroundColor: Look.codeFill, .foregroundColor: theme.codeText])
             var n = 0
             while n < r.length / 2, u[r.location + n] == 96 { n += 1 }
             addSpan(reveal: r, markers: [NSRange(location: r.location, length: n), NSRange(location: NSMaxRange(r) - n, length: n)])

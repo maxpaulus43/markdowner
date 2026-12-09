@@ -80,7 +80,7 @@ final class BlockHost {
     private func codeText(_ key: String, _ text: String, _ language: String?) -> NSAttributedString {
         if let s = codes[key] { return s }
         let code = text.hasSuffix("\n") ? String(text.dropLast()) : text
-        let s = NSMutableAttributedString(string: code, attributes: [.font: styler.theme.font(mono: true), .foregroundColor: styler.theme.text])
+        let s = NSMutableAttributedString(string: code, attributes: [.font: styler.theme.font(mono: true), .foregroundColor: styler.theme.codeText])
         for t in Highlighter.tokens(code, language: language) { s.addAttribute(.foregroundColor, value: t.color, range: t.range) }
         codes[key] = s
         return s

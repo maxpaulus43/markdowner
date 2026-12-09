@@ -181,6 +181,29 @@ final class NoteFileTests: XCTestCase {
     }
 }
 
+final class PasteTests: XCTestCase {
+    /// Formatted text of the clipboard becomes markdown. nil: the plain text is the better paste.
+    func testHTMLBecomesMarkdown() {
+        let cases: [(String, String?)] = [
+            ("<h1>Title</h1><p>Some <b>bold</b>, <i>italic </i>and a <a href=\"https://a.b\">link</a>.</p><ul><li>One</li><li>Two<ul><li>Deep</li></ul></li></ul><ol><li>First</li></ol>",
+             "# Title\n\nSome **bold**, _italic_ and a [link](https://a.b).\n\n- One\n- Two\n    - Deep\n\n1. First"),
+            // Google Docs: no <b> for bold, and a <b> with normal weight around all.
+            ("<meta charset='utf-8'><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><h2><span style=\"font-weight:700\">Plan</span></h2><p dir=\"ltr\"><span style=\"font-weight:700;white-space:pre-wrap;\">Bold </span><span style=\"font-weight:400;font-style:italic;white-space:pre-wrap;\">slanted</span></p></b>",
+             "## Plan\n\n**Bold** _slanted_"),
+            ("<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>x|y</td></tr></table>", "| A | B |\n| --- | --- |\n| 1 | x\\|y |"),
+            ("<pre><code class=\"language-swift\">let a = 1\n</code></pre><blockquote><p>Said <code>so</code></p></blockquote>", "```swift\nlet a = 1\n```\n\n> Said `so`"),
+            ("<ul><li><input type=\"checkbox\" checked> Done</li><li><input type=\"checkbox\"> Open</li></ul>", "- [x] Done\n- [ ] Open"),
+            ("<p>just text</p><p>more text</p>", nil),
+            ("<div style=\"white-space: pre;\"><div><span style=\"font-weight:bold\">let</span> a</div></div>", nil), // code from VS Code
+        ]
+        for (html, want) in cases {
+            let done = expectation(description: html)
+            Paste.markdown(html: html) { XCTAssertEqual($0, want); done.fulfill() }
+        }
+        waitForExpectations(timeout: 30)
+    }
+}
+
 final class EditorCommandTests: XCTestCase {
     /// "|" marks the cursor in the input and in the expected result.
     private func run(_ input: String, _ f: (NSString, NSRange) -> Edit?) -> String? {
@@ -291,6 +314,15 @@ final class EditorCommandTests: XCTestCase {
         t.delete(1...2, rows: false)
         XCTAssertEqual(t.rows, [["3", "2"], ["c", "b"]])
         XCTAssertEqual(t.align, ["r", ""])
+    }
+
+    func testTablePaste() {
+        var t = TableModel(rows: [["a", "b"], ["1", "2"]], align: ["l", ""])
+        t.paste("x", rows: 0...1, cols: 1...1) // one value fills the block
+        XCTAssertEqual(t.rows, [["a", "x"], ["1", "x"]])
+        t.paste("p\tq\r\nr\ts\n", rows: 1...1, cols: 1...1) // many values: the table grows
+        XCTAssertEqual(t.rows, [["a", "x", ""], ["1", "p", "q"], ["", "r", "s"]])
+        XCTAssertEqual(t.align, ["l", "", ""])
     }
 
     func testTableModelRoundTrip() {

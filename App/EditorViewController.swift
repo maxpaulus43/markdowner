@@ -15,9 +15,18 @@ final class MDTextView: UITextView {
         if action == #selector(paste(_:)), pictureOnly { return true }
         return super.canPerformAction(action, withSender: sender)
     }
+    /// Paste of formatted text: the HTML of the clipboard. The editor makes markdown from it.
+    var onPasteHTML: ((String) -> Void)?
     override func paste(_ sender: Any?) {
-        if pictureOnly { onPastePicture?() } else { super.paste(sender) }
+        if pictureOnly { return onPastePicture?() ?? () }
+        if isEditable, let onPasteHTML, let data = UIPasteboard.general.data(forPasteboardType: UTType.html.identifier), let html = String(data: data, encoding: .utf8) {
+            return onPasteHTML(html)
+        }
+        super.paste(sender)
     }
+    /// The text of the clipboard with no formatting (Shift-Command-V, and "Paste and Match Style" of the Edit menu).
+    func pastePlain() { if isEditable, UIPasteboard.general.hasStrings { super.paste(nil) } }
+    override func pasteAndMatchStyle(_ sender: Any?) { pastePlain() }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         lastTouch = point
@@ -249,6 +258,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let tap = UITapGestureRecognizer(target: self, action: #selector(tappedText))
         tap.delegate = self
         textView.addGestureRecognizer(tap)
+        if Platform.isMac { textView.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered))) }
         textView.addInteraction(UIContextMenuInteraction(delegate: self)) // long press on a link
         // Mac: a drag with the mouse selects text. It does not move the page. The scroll with two fingers and the wheel stay.
         if Platform.isMac { textView.panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)] }
@@ -272,6 +282,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         }
         textView.onLayout = { [weak self] in self?.layoutOverlays() }
         textView.onPastePicture = { [weak self] in self?.pastePicture() }
+        textView.onPasteHTML = { [weak self] in self?.pasteHTML($0) }
         textView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(textView)
         NSLayoutConstraint.activate([
@@ -738,19 +749,20 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     }
 
     private func perform(_ edit: Edit?) {
-        guard let edit, let a = textView.position(from: textView.beginningOfDocument, offset: edit.range.location),
-              let b = textView.position(from: a, offset: edit.range.length), let r = textView.textRange(from: a, to: b) else { return }
-        let want = (textView.textStorage.string as NSString).replacingCharacters(in: edit.range, with: edit.text)
-        textView.replace(r, withText: edit.text)
-        // iOS sometimes changes "---" to a long dash and quotes to curly quotes inside `replace`, also with smart dashes off,
-        // and also in text outside the range (seen after the keyboard was up one time). Then write the exact text again.
-        // ponytail: this drops the undo history and restyles the full note in that case. Do the edit on the text storage with our own undo if that hurts.
-        if !(textView.textStorage.string as NSString).isEqual(to: want) {
-            NSLog("MDFILE iOS changed text in replace. The exact text is written again.")
-            textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: textView.textStorage.length), with: want)
-            textView.undoManager?.removeAllActions()
-        }
-        textView.selectedRange = edit.selection
+        if let edit { write(edit.text, in: edit.range, selection: edit.selection) }
+    }
+
+    /// An edit of the app itself (a command, a table change). It goes to the text storage with its own undo step.
+    /// Not through `textView.replace`: that is the keyboard code, and it sometimes changed "---" to a long dash and quotes
+    /// to curly quotes, also outside the range. The undo step of iOS then had a wrong range, and Undo stopped the app on the Mac (2026-12-09).
+    private func write(_ text: String, in range: NSRange, selection: NSRange) {
+        let store = textView.textStorage
+        guard NSMaxRange(range) <= store.length else { return }
+        let old = (store.string as NSString).substring(with: range)
+        store.replaceCharacters(in: range, with: text)
+        let new = NSRange(location: range.location, length: (text as NSString).length)
+        textView.undoManager?.registerUndo(withTarget: self) { $0.write(old, in: new, selection: NSRange(location: NSMaxRange(range), length: 0)) }
+        textView.selectedRange = selection
         textViewDidChange(textView)
     }
 
@@ -866,7 +878,9 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         // Tab and Shift-Tab in a list item move it in and out. In other text Tab stays a tab. Not in `Shortcut.all`: the two keys are fixed.
         let list = !table && EditorCommands.inList(textView.textStorage.string as NSString, textView.selectedRange)
         let tabs = !list ? [] : [Shortcut(input: "\t", flags: [], command: .indent), Shortcut(input: "\t", flags: .shift, command: .outdent)]
-        return find + (tabs + all.filter { !Shortcut.app.contains($0.command) && (!$0.table || table) }).map { $0.keyCommand(#selector(shortcut)) }
+        // Shift-Command-V: paste with no formatting. The keys are fixed, as on a Mac.
+        let plain = UIKeyCommand(input: "v", modifierFlags: [.command, .shift], action: #selector(pastePlain))
+        return find + [plain] + (tabs + all.filter { !Shortcut.app.contains($0.command) && (!$0.table || table) }).map { $0.keyCommand(#selector(shortcut)) }
     }
 
     /// Apple's find bar on the note text. It searches the raw markdown. Replace goes through the text view, so `protectTable` and the styler see each change.
@@ -904,7 +918,34 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
+    /// Mac: a hand pointer above a link and a checkbox (the owner, 2026-12-09).
+    /// ponytail: an iPad app on a Mac has no API for the pointer, so this goes to AppKit through the runtime (as `Look.paintMacWindows`). Remove it if Apple's review refuses it.
+    private var hand = false
+    @objc private func hovered(_ g: UIHoverGestureRecognizer) {
+        let p = g.location(in: textView)
+        let on = g.state != .ended && g.state != .cancelled && (link(at: p) != nil || todo(at: p) != nil)
+        guard on || hand else { return }
+        hand = on
+        // Set at each move while above the item: the text view sets its own pointer again and again.
+        let cursor = (NSClassFromString("NSCursor") as? NSObject.Type)?.value(forKey: on ? "pointingHandCursor" : "IBeamCursor") as? NSObject
+        _ = cursor?.perform(NSSelectorFromString("set"))
+    }
+
+    /// Formatted text from the clipboard becomes markdown. In a code block, and when the text has no formatting, the plain text goes in.
+    private func pasteHTML(_ html: String) {
+        let at = textView.selectedRange
+        let inCode = doc.blocks.contains { if case .code = $0.kind { return NSLocationInRange(at.location, $0.range) } else { return false } }
+        if inCode { return textView.pastePlain() }
+        Paste.markdown(html: html) { [weak self] markdown in
+            guard let self, self.textView.selectedRange == at, let markdown else { self?.textView.pastePlain(); return }
+            self.perform(Edit(range: at, text: markdown, selection: NSRange(location: at.location + (markdown as NSString).length, length: 0)))
+        }
+    }
+    @objc private func pastePlain() { textView.pastePlain() }
+
     @objc private func tappedText(_ g: UITapGestureRecognizer) {
+        // Command-click follows a link, also while the note has the cursor (a click alone puts the cursor there).
+        if g.modifierFlags.contains(.command), let dest = link(at: g.location(in: textView)) { return open(dest) }
         if Settings.readOnly {
             // Read only: no "begin editing" call comes, so the link opens from here.
             if let dest = link(at: g.location(in: textView)) { open(dest) }

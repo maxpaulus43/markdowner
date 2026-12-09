@@ -491,6 +491,26 @@ struct TableModel: Equatable {
         return start...(start + r.count - 1)
     }
 
+    /// Paste of clipboard text into a block of cells: a tab starts the next cell, a new line starts the next row.
+    /// One value fills the whole block. More values start at the first cell of the block; the table grows when it is too small.
+    mutating func paste(_ text: String, rows r: ClosedRange<Int>, cols c: ClosedRange<Int>) {
+        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        while lines.count > 1, lines.last == "" { lines.removeLast() }
+        let grid = lines.map { $0.components(separatedBy: "\t") }
+        if grid.count == 1, grid[0].count == 1 {
+            for row in r { for col in c { rows[row][col] = grid[0][0] } }
+            return
+        }
+        let needCols = c.lowerBound + (grid.map(\.count).max() ?? 0)
+        if needCols > cols {
+            let more = Array(repeating: "", count: needCols - cols)
+            rows = rows.map { $0 + more }
+            align += more
+        }
+        while rows.count < r.lowerBound + grid.count { rows.append(Array(repeating: "", count: cols)) }
+        for (i, line) in grid.enumerated() { for (j, value) in line.enumerated() { rows[r.lowerBound + i][c.lowerBound + j] = value } }
+    }
+
     mutating func delete(_ r: ClosedRange<Int>, rows isRows: Bool) {
         if isRows { rows.removeSubrange(r) } else {
             for i in rows.indices { rows[i].removeSubrange(r) }

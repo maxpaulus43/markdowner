@@ -322,6 +322,8 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
             e.selection = nil
             e.onDelete?(e)
         })
+        items.insert(item("Copy", "doc.on.doc") { $0.copy(nil) }, at: 0)
+        if UIPasteboard.general.hasStrings { items.insert(pasteAction { $0.paste(nil) }, at: 1) }
         return UIMenu(children: items)
     }
 
@@ -368,13 +370,38 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
 
     override var canBecomeFirstResponder: Bool { cells != nil }
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        action == #selector(copy(_:)) ? cells != nil : super.canPerformAction(action, withSender: sender)
+        if action == #selector(copy(_:)) { return block != nil }
+        if action == #selector(paste(_:)) { return block != nil && UIPasteboard.general.hasStrings }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// The cells that copy and paste work on: the block from a mouse drag, or the selected rows or columns.
+    private var block: (rows: ClosedRange<Int>, cols: ClosedRange<Int>)? {
+        if let cells { return cells }
+        guard let s = selection else { return nil }
+        return s.rows ? (s.range, 0...model.cols - 1) : (0...model.rows.count - 1, s.range)
     }
 
     /// The selected cells as text: a tab between cells, a new line between rows (a spreadsheet takes this).
     override func copy(_ sender: Any?) {
-        guard let c = cells else { return }
+        guard let c = block else { return }
         UIPasteboard.general.string = c.rows.map { r in c.cols.map { model.rows[r][$0] }.joined(separator: "\t") }.joined(separator: "\n")
+    }
+
+    override func paste(_ sender: Any?) {
+        if let b = block { paste(rows: b.rows, cols: b.cols) }
+    }
+
+    private func paste(rows: ClosedRange<Int>, cols: ClosedRange<Int>) {
+        guard let text = UIPasteboard.general.string else { return }
+        if cell != nil { endCell() }
+        model.paste(text, rows: rows, cols: cols)
+        changed()
+    }
+
+    /// The identifier `.paste` tells iOS that the user asked for the paste (no "Allow Paste" question).
+    private func pasteAction(_ run: @escaping (TableEditor) -> Void) -> UIAction {
+        UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard"), identifier: .paste) { [weak self] _ in if let self { run(self) } }
     }
 
     @objc private func emptyCells() {
@@ -398,6 +425,11 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
         if let c = cells, c.rows.contains(row), c.cols.contains(col) {
             copy = [menuAction("Copy Selected Cells", "doc.on.doc") { [weak self] in self?.copy(nil) },
                     menuAction("Empty Selected Cells", "eraser") { [weak self] in self?.emptyCells() }] + copy.suffix(1)
+        }
+        // The cell with the cursor has the paste of iOS in its own menu.
+        if UIPasteboard.general.hasStrings, cell.map({ $0 == (row, col) }) != true {
+            let b = block.flatMap { $0.rows.contains(row) && $0.cols.contains(col) ? $0 : nil } ?? (rows: row...row, cols: col...col)
+            copy.append(pasteAction { $0.paste(rows: b.rows, cols: b.cols) })
         }
         let add = [menuAction("Add Row Above", "arrow.up.to.line", on(rows: true) { $0.insert(.rowAbove, at: row) }),
                    menuAction("Add Row Below", "arrow.down.to.line", on(rows: true) { $0.insert(.rowBelow, at: row) }),
@@ -520,6 +552,14 @@ final class TableEditor: UIView, UITextViewDelegate, UIEditMenuInteractionDelega
     }
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        // Paste of many cells (tabs or lines in the text): they go into this cell and the cells after it.
+        let many = text.trimmingCharacters(in: .newlines)
+        if text.count > 1, let cell, many.contains("\t") || many.contains("\n") {
+            model.paste(many, rows: cell.row...cell.row, cols: cell.col...cell.col)
+            onChange?(self)
+            focus(cell.row, cell.col)
+            return false
+        }
         guard text == "\n" else { return true }
         run(.cellRight) // Return = next cell. After the last cell it adds a row.
         return false
