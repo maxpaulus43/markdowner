@@ -1,5 +1,6 @@
 import UIKit
 import WebKit
+import zlib
 
 /// Export of a note: markdown to one HTML file (pictures, diagrams and formulas are inside the file), and HTML to PDF pages.
 /// The hidden web view of `Mermaid` does the work with marked, Mermaid and MathJax. All offline.
@@ -68,6 +69,21 @@ enum Export {
             return display ? '<span class="math-block">' + svg + '</span>' : svg;
         });
     }
+    if (book) {
+        // EPUB wants strict XML. XMLSerializer writes it. The contents page lists the headings.
+        const xml = (d) => '<?xml version="1.0" encoding="utf-8"?>\\n' + new XMLSerializer().serializeToString(d);
+        const d = document.implementation.createHTMLDocument(title);
+        d.body.innerHTML = html;
+        const st = d.createElement('style'); st.textContent = css; d.head.appendChild(st);
+        const n = document.implementation.createHTMLDocument(title);
+        n.body.innerHTML = '<nav><ol></ol></nav>';
+        n.querySelector('nav').setAttributeNS('http://www.idpf.org/2007/ops', 'epub:type', 'toc');
+        const add = (href, text) => { const li = n.createElement('li'), a = n.createElement('a'); a.setAttribute('href', href); a.textContent = text; li.appendChild(a); n.querySelector('ol').appendChild(li); };
+        const heads = [...d.querySelectorAll('h1,h2,h3')].filter(h => h.id && h.textContent.trim());
+        heads.forEach(h => add('note.xhtml#' + h.id, h.textContent.trim()));
+        if (!heads.length) add('note.xhtml', title);
+        return {page: xml(d), nav: xml(n)};
+    }
     const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
     return '<!doctype html>\\n<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>\\n' + html + '\\n</body></html>\\n';
     """
@@ -75,6 +91,53 @@ enum Export {
     /// The note as one HTML file. Local pictures go into the file. `done` runs on the main queue.
     /// ponytail: a note with many large photos makes a large file. Downsample the pictures here if that hurts.
     static func html(markdown: String, title: String, baseURL: URL?, done: @escaping (String?) -> Void) {
+        render(markdown, title, baseURL, book: false) { done($0 as? String) }
+    }
+
+    /// The note as an EPUB book: one page, a contents page with the headings, pictures inside the page.
+    /// ponytail: one page for the whole note and pictures as data in the page. Make one file for each chapter and each picture if a reader app is slow with a long note.
+    static func epub(markdown: String, title: String, baseURL: URL?, done: @escaping (Data?) -> Void) {
+        render(markdown, title, baseURL, book: true) { result in
+            guard let r = result as? [String: String], let page = r["page"], let nav = r["nav"] else { return done(nil) }
+            let name = title.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            let opf = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:\(UUID().uuidString)</dc:identifier><dc:title>\(name)</dc:title><dc:language>\(Locale.current.language.languageCode?.identifier ?? "en")</dc:language><meta property="dcterms:modified">\(ISO8601DateFormatter().string(from: Date()))</meta></metadata>
+            <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="note" href="note.xhtml" media-type="application/xhtml+xml"\(page.contains("<svg") ? " properties=\"svg\"" : "")/></manifest>
+            <spine><itemref idref="note"/></spine>
+            </package>
+            """
+            let container = "<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>"
+            done(zip([("mimetype", "application/epub+zip"), ("META-INF/container.xml", container), ("content.opf", opf), ("nav.xhtml", nav), ("note.xhtml", page)].map { ($0, Data($1.utf8)) }))
+        }
+    }
+
+    /// A zip file. The first file has no compression: EPUB needs that for its `mimetype` file.
+    /// ponytail: no zip64, so 4 GB and 65535 files at most.
+    static func zip(_ files: [(name: String, data: Data)]) -> Data {
+        var out = Data(), list = Data()
+        func le<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+        for (i, f) in files.enumerated() {
+            let packed = i == 0 ? nil : try? (f.data as NSData).compressed(using: .zlib) as Data // raw deflate, as zip wants it
+            let crc = f.data.withUnsafeBytes { UInt32(crc32(0, $0.bindMemory(to: UInt8.self).baseAddress, UInt32($0.count))) }
+            // version 20, UTF-8 names, method, no time, date 1980-01-01, check sum, sizes, name length, no extra field
+            let head = le(UInt16(20)) + le(UInt16(0x0800)) + le(UInt16(packed == nil ? 0 : 8)) + le(UInt16(0)) + le(UInt16(0x21))
+                + le(crc) + le(UInt32((packed ?? f.data).count)) + le(UInt32(f.data.count)) + le(UInt16(f.name.utf8.count)) + le(UInt16(0))
+            list += le(UInt32(0x02014b50)) + le(UInt16(20)) + head + Data(count: 10) + le(UInt32(out.count)) + Data(f.name.utf8)
+            out += le(UInt32(0x04034b50)) + head + Data(f.name.utf8) + (packed ?? f.data)
+        }
+        let n = UInt16(files.count)
+        return out + list + le(UInt32(0x06054b50)) + Data(count: 4) + le(n) + le(n) + le(UInt32(list.count)) + le(UInt32(out.count)) + le(UInt16(0))
+    }
+
+    /// The clipboard item for "Copy as Rich Text": the HTML, and the markdown for apps that take only plain text.
+    /// ponytail: no RTF. Add it (NSAttributedString from the HTML) if an app pastes the plain text.
+    static func rich(html: String, markdown: String) -> [String: Any] {
+        ["public.html": Data(html.utf8), "public.utf8-plain-text": markdown]
+    }
+
+    private static func render(_ markdown: String, _ title: String, _ baseURL: URL?, book: Bool, done: @escaping (Any?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var images: [String: String] = [:]
             let types = ["png": "png", "jpg": "jpeg", "jpeg": "jpeg", "gif": "gif", "webp": "webp", "svg": "svg+xml", "heic": "heic"]
@@ -89,7 +152,7 @@ enum Export {
             }
             DispatchQueue.main.async {
                 let js = script.replacingOccurrences(of: "MATHJAX", with: Mermaid.loadMath)
-                Mermaid.shared.run(js, ["src": markdown, "title": title, "images": images, "css": css]) { done($0 as? String) }
+                Mermaid.shared.run(js, ["src": markdown, "title": title, "images": images, "css": css, "book": book], done: done)
             }
         }
     }
@@ -99,6 +162,15 @@ enum Export {
         let maker = PDFMaker(done)
         PDFMaker.current = maker
         maker.start(html)
+    }
+
+    /// HTML to one long picture, 640 points wide.
+    /// ponytail: 16000 points high at most (the rest is cut) and about 16 million pixels (a long note gets a less sharp picture). Make more than one picture if that hurts.
+    static func image(html: String, done: @escaping (UIImage?) -> Void) {
+        let maker = PDFMaker { _ in }
+        maker.picture = done
+        PDFMaker.current = maker
+        maker.start(html.replacingOccurrences(of: "<img ", with: "<img decoding=\"sync\" ")) // if not, a large picture is not drawn yet when the snapshot comes
     }
 }
 
@@ -112,6 +184,7 @@ private final class PDFMaker: NSObject, WKNavigationDelegate {
     }
 
     private let done: (Data?) -> Void
+    var picture: ((UIImage?) -> Void)? // set: make one long picture, not PDF pages
     private var web: WKWebView?
     private let paper = Locale.current.measurementSystem == .us ? CGRect(x: 0, y: 0, width: 612, height: 792) : CGRect(x: 0, y: 0, width: 595, height: 842)
 
@@ -120,9 +193,10 @@ private final class PDFMaker: NSObject, WKNavigationDelegate {
     func start(_ html: String) {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false // the file is finished; nothing in it must run
-        let web = WKWebView(frame: paper.insetBy(dx: 48, dy: 54), configuration: config)
+        let web = WKWebView(frame: picture == nil ? paper.insetBy(dx: 48, dy: 54) : CGRect(x: 0, y: 0, width: 640, height: 800), configuration: config)
         web.navigationDelegate = self
         web.isUserInteractionEnabled = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never // no gap for the status bar in the picture
         // The web view must be in a window to draw. It sits behind the app's content.
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.insertSubview(web, at: 0)
         self.web = web
@@ -132,6 +206,22 @@ private final class PDFMaker: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // A short wait: the pictures inside the file decode after the load.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+            if let picture {
+                // The web view gets the height of the page, then it can draw all of it.
+                let size = CGSize(width: 640, height: min(webView.scrollView.contentSize.height, 16000)), scale = webView.traitCollection.displayScale
+                webView.frame.size = size
+                let shot = WKSnapshotConfiguration()
+                shot.rect = CGRect(origin: .zero, size: size)
+                shot.snapshotWidth = NSNumber(value: Double(size.width * min(1, (16_000_000 / (size.width * size.height * scale * scale)).squareRoot())))
+                // A wait again: the web view must draw the new part first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    webView.takeSnapshot(with: shot) { [self] image, _ in
+                        finish(nil)
+                        picture(image)
+                    }
+                }
+                return
+            }
             let renderer = Renderer()
             renderer.paper = paper
             renderer.addPrintFormatter(webView.viewPrintFormatter(), startingAtPageAt: 0)

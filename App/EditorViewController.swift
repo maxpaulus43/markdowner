@@ -162,6 +162,10 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             UIAction(title: "PDF", image: UIImage(systemName: "doc.richtext")) { [weak self] _ in self?.export("pdf") },
             UIAction(title: "HTML", image: UIImage(systemName: "chevron.left.forwardslash.chevron.right")) { [weak self] _ in self?.export("html") },
             UIAction(title: "Markdown", image: UIImage(systemName: "doc.plaintext")) { [weak self] _ in self?.export("md") },
+            UIAction(title: "EPUB", image: UIImage(systemName: "book")) { [weak self] _ in self?.export("epub") },
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Copy as Image", image: UIImage(systemName: "photo")) { [weak self] _ in self?.copyNote(image: true) },
+                UIAction(title: "Copy as Rich Text", image: UIImage(systemName: "textformat")) { [weak self] _ in self?.copyNote(image: false) }]),
             UIDeferredMenuElement.uncached { [weak self] done in
                 guard let self, self.loaded else { return done([]) }
                 let on = Pinned.isPinned(self.url)
@@ -177,19 +181,39 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         let text = textView.text ?? "", url = folder.appendingPathComponent((title ?? "Note") + "." + type)
         let finish = { [weak self] (data: Data?) in
             self?.shareButton.isEnabled = true
-            guard let data, (try? data.write(to: url)) != nil else {
-                let alert = UIAlertController(title: "Export Failed", message: "The app could not make the \(type.uppercased()) file.", preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "OK", style: .default))
-                self?.present(alert, animated: true)
-                return
-            }
+            guard let data, (try? data.write(to: url)) != nil else { self?.exportFailed("make the \(type.uppercased()) file"); return }
             if share { self?.share([url]) }
         }
         if type == "md" { return finish(Data(text.utf8)) }
         shareButton.isEnabled = false // the work can take a second for a large note
+        if type == "epub" { return Export.epub(markdown: text, title: title ?? "Note", baseURL: file.url.deletingLastPathComponent(), done: finish) }
         Export.html(markdown: text, title: title ?? "Note", baseURL: file.url.deletingLastPathComponent()) { html in
             guard let html, type == "pdf" else { return finish(html.map { Data($0.utf8) }) }
             Export.pdf(html: html, done: finish)
+        }
+    }
+
+    private func exportFailed(_ what: String) {
+        let alert = UIAlertController(title: "Export Failed", message: "The app could not \(what).", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    /// Puts the note on the clipboard: one long picture, or formatted text (HTML). `to`: a debug run writes the picture there.
+    private func copyNote(image: Bool, to folder: URL? = nil) {
+        let text = textView.text ?? ""
+        shareButton.isEnabled = false
+        Export.html(markdown: text, title: title ?? "Note", baseURL: file.url.deletingLastPathComponent()) { [weak self] html in
+            let finish = { (ok: Bool) in
+                self?.shareButton.isEnabled = true
+                if ok { UINotificationFeedbackGenerator().notificationOccurred(.success) } else { self?.exportFailed("copy the note") }
+            }
+            guard let html else { return finish(false) }
+            guard image else { UIPasteboard.general.setItems([Export.rich(html: html, markdown: text)]); return finish(true) }
+            Export.image(html: html) { picture in
+                if let folder { try? picture?.pngData()?.write(to: folder.appendingPathComponent("note.png")) } else { UIPasteboard.general.image = picture }
+                finish(picture != nil)
+            }
         }
     }
 
@@ -317,10 +341,12 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
                 case .success(let text):
                     self.loaded = true; self.applyReadOnly(); self.setText(text)
                     #if DEBUG
-                    // For proof and tests: -exportPath /folder writes the HTML and the PDF there.
+                    // For proof and tests: -exportPath /folder writes the HTML, the EPUB, the PDF and the picture there. -copyRich YES copies the note as rich text.
                     if let path = UserDefaults.standard.string(forKey: "exportPath") {
-                        for type in ["html", "pdf"] { self.export(type, to: URL(fileURLWithPath: path), share: false) }
+                        for type in ["html", "epub", "pdf"] { self.export(type, to: URL(fileURLWithPath: path), share: false) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.copyNote(image: true, to: URL(fileURLWithPath: path)) } // one web view job at a time: after the PDF
                     }
+                    if UserDefaults.standard.bool(forKey: "copyRich") { self.copyNote(image: false) }
                     #endif
                 case .failure(let error): self.fail(error)
                 }

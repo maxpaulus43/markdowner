@@ -204,6 +204,19 @@ final class PasteTests: XCTestCase {
     }
 }
 
+final class ExportTests: XCTestCase {
+    /// EPUB: the zip starts with the file `mimetype`, not compressed. The other files are compressed and all are in the list.
+    func testZip() {
+        let long = Data(String(repeating: "word ", count: 200).utf8)
+        let zip = Export.zip([("mimetype", Data("application/epub+zip".utf8)), ("a/b.txt", long)])
+        XCTAssertEqual([UInt8](zip.prefix(4)), [0x50, 0x4b, 3, 4])
+        XCTAssertEqual(String(decoding: zip[30..<58], as: UTF8.self), "mimetypeapplication/epub+zip")
+        XCTAssertLessThan(zip.count, long.count)
+        XCTAssertEqual([UInt8](zip.suffix(22).prefix(12)), [0x50, 0x4b, 5, 6, 0, 0, 0, 0, 2, 0, 2, 0])
+        XCTAssertEqual([UInt8](zip.suffix(10).prefix(4)), [107, 0, 0, 0]) // the list: 46 bytes for each file plus the two names
+    }
+}
+
 final class EditorCommandTests: XCTestCase {
     /// "|" marks the cursor in the input and in the expected result.
     private func run(_ input: String, _ f: (NSString, NSRange) -> Edit?) -> String? {
