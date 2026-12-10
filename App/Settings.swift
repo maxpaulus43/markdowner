@@ -17,6 +17,7 @@ enum Settings {
     static var livePreview: Bool { d.object(forKey: "livePreview") as? Bool ?? true }
     static var richTables: Bool { d.object(forKey: "richTables") as? Bool ?? true }
     static var linkedTodos: Bool { d.object(forKey: "linkedTodos") as? Bool ?? true }
+    static var sinkTodos: Bool { d.bool(forKey: "sinkTodos") }
     static var readOnly: Bool { d.bool(forKey: "readOnly") }
     /// A switch by its key (`Shortcut.toggles`). All of them are on by default, but Read Only.
     static func isOn(_ key: String) -> Bool { d.object(forKey: key) as? Bool ?? (key != "readOnly") }
@@ -291,6 +292,7 @@ struct SettingsView: View {
     @AppStorage("livePreview") private var livePreview = true
     @AppStorage("richTables") private var richTables = true
     @AppStorage("linkedTodos") private var linkedTodos = true
+    @AppStorage("sinkTodos") private var sinkTodos = false
     @AppStorage("readOnly") private var readOnly = false
     @AppStorage("sidebar") private var sidebar = true
     @AppStorage("notesFolderName") private var folder = ""
@@ -326,6 +328,11 @@ struct SettingsView: View {
                     Toggle("Linked Checkboxes", isOn: $linkedTodos)
                 } footer: {
                     Text("A tick on an item also ticks the items nested below it. An item with nested items is ticked when all of them are ticked.")
+                }
+                Section {
+                    Toggle("Checked Items to Bottom", isOn: $sinkTodos)
+                } footer: {
+                    Text("A tick moves the item below the open items of its list. This works in the widget too.")
                 }
                 Section {
                     Toggle("Read Only", isOn: $readOnly)
@@ -466,6 +473,39 @@ struct Palette: View {
                 TextField("Command", text: $query).focused($typing).autocorrectionDisabled().textInputAutocapitalization(.never)
                     .onSubmit { run(hits.first?.command) }
                 Button("Cancel") { run(nil) }.keyboardShortcut(.cancelAction)
+            }.padding().background(.bar)
+        }
+        .onAppear { typing = true }
+    }
+}
+
+/// The notes that the app opened last, the newest first, with a search field. Return opens the first one: the note before this one.
+struct RecentNotes: View {
+    let notes: [Pinned.Note]
+    let open: (Pinned.Note?) -> Void // nil = closed with no note
+    @State private var query = ""
+    @FocusState private var typing: Bool
+
+    private var hits: [Pinned.Note] {
+        query.isEmpty ? notes : notes.compactMap { n in EditorCommands.fuzzy(query, in: n.name).map { ($0, n) } }.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    var body: some View {
+        List(hits, id: \.path) { n in
+            Button { open(n) } label: {
+                VStack(alignment: .leading) {
+                    Text(n.name)
+                    Text((n.path as NSString).deletingLastPathComponent.components(separatedBy: "/").suffix(2).joined(separator: "/")).font(.caption).foregroundStyle(.secondary)
+                }
+            }.tint(.primary)
+        }
+        .listStyle(.plain)
+        .overlay { if notes.isEmpty { Text("No other notes yet").foregroundStyle(.secondary) } }
+        .safeAreaInset(edge: .top) {
+            HStack {
+                TextField("Recent Notes", text: $query).focused($typing).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .onSubmit { open(hits.first) }
+                Button("Cancel") { open(nil) }.keyboardShortcut(.cancelAction)
             }.padding().background(.bar)
         }
         .onAppear { typing = true }

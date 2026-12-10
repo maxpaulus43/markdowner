@@ -8,7 +8,7 @@ enum Command {
     case rowAbove, rowBelow, colLeft, colRight, deleteRow, deleteCol, rowUp, rowDown, colMoveLeft, colMoveRight
     case alignLeft, alignCenter, alignRight, cellUp, cellDown, cellLeft, cellRight, cellBreak
     /// Not text edits: the find bar, the sidebar, the command palette and the switches of Settings. `Shortcut.app` lists them.
-    case find, findReplace, sidebar, palette, livePreview, tableEditor, readOnly, linkedTodos
+    case find, findReplace, sidebar, palette, recent, livePreview, tableEditor, readOnly, linkedTodos
 }
 
 /// Pure text functions for the keyboard buttons and the Enter key. No UI.
@@ -39,7 +39,56 @@ enum EditorCommands {
     /// Ticks or unticks the box at `box` (the range of "[ ]" or "[x]").
     /// With `linked`, the boxes nested below get the same state, and each box above is ticked only when all boxes below it are ticked.
     /// ponytail: reads all lines of the note on each tap. Limit the scan to the list around the box if a tap gets slow on a very large note.
-    static func toggleTodo(in text: NSString, box: NSRange, linked: Bool, selection: NSRange) -> Edit {
+    /// With `sink`, the ticked items then go below the open items of their list (`sunk`).
+    static func toggleTodo(in text: NSString, box: NSRange, linked: Bool, sink: Bool = false, selection: NSRange) -> Edit {
+        let edit = tick(in: text, box: box, linked: linked, selection: selection)
+        guard sink else { return edit }
+        // A tick changes no length, so a place in `text` is the same place in `new`.
+        let new = text.replacingCharacters(in: edit.range, with: edit.text)
+        let old = new.components(separatedBy: "\n")
+        let line = text.substring(to: box.location).components(separatedBy: "\n").count - 1
+        let order = sunk(old, line: line)
+        let out = order.map { old[$0] }.joined(separator: "\n") as NSString
+        var lo = 0, hi = text.length
+        while lo < hi, text.character(at: lo) == out.character(at: lo) { lo += 1 }
+        while hi > lo, text.character(at: hi - 1) == out.character(at: hi - 1) { hi -= 1 }
+        // The cursor stays in its line when the line moves.
+        let at = text.substring(to: selection.location).components(separatedBy: "\n")
+        let start = order.prefix { $0 != at.count - 1 }.reduce(0) { $0 + len(old[$1]) + 1 } + len(at.last!)
+        let r = NSRange(location: lo, length: hi - lo)
+        return Edit(range: r, text: out.substring(with: r), selection: NSRange(location: start, length: start == selection.location ? selection.length : 0))
+    }
+
+    /// The new order of `lines` (old line numbers): in the list of the item on line `line`, and in the list of each item above it,
+    /// the ticked items are below the open items. The order inside the two groups stays. Lines nested below an item move with it.
+    /// ponytail: an empty line ends a list. A numbered item keeps its number.
+    static func sunk(_ lines: [String], line: Int) -> [Int] {
+        var order = Array(lines.indices)
+        let rows = lines.map { s -> (indent: Int, item: Bool, done: Bool, blank: Bool) in
+            let m = first(listRE, s), lead = s.prefix { $0 == " " || $0 == "\t" }
+            let box = m?.range(at: 6) ?? NSRange(location: NSNotFound, length: 0)
+            return (lead.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }, m != nil, box.location != NSNotFound && (s as NSString).character(at: box.location + 1) != 32, lead.count == s.count)
+        }
+        guard rows.indices.contains(line) else { return order }
+        var cur = line // a place in `order`. Only lines at and below `lo` move, and the next `cur` is above `lo`.
+        while true {
+            let d = rows[order[cur]].indent
+            func member(_ i: Int) -> Bool { let r = rows[order[i]]; return !r.blank && (r.indent > d || (r.indent == d && r.item)) }
+            var lo = cur, hi = cur + 1
+            while lo > 0, member(lo - 1) { lo -= 1 }
+            while hi < order.count, member(hi) { hi += 1 }
+            var blocks: [[Int]] = []
+            for i in order[lo..<hi] {
+                if rows[i].indent == d || blocks.isEmpty { blocks.append([]) }
+                blocks[blocks.count - 1].append(i)
+            }
+            order.replaceSubrange(lo..<hi, with: (blocks.filter { !rows[$0[0]].done } + blocks.filter { rows[$0[0]].done }).flatMap { $0 })
+            guard let p = (0..<lo).last(where: { !rows[order[$0]].blank && rows[order[$0]].indent < d }), rows[order[p]].item else { return order }
+            cur = p
+        }
+    }
+
+    private static func tick(in text: NSString, box: NSRange, linked: Bool, selection: NSRange) -> Edit {
         let on = text.character(at: box.location + 1) == 32
         var set = [box.location + 1: on]
         if linked {
@@ -286,8 +335,23 @@ enum EditorCommands {
             return Edit(range: NSRange(location: before.location, length: sel.length + 2 * n), text: text.substring(with: sel),
                         selection: NSRange(location: before.location, length: sel.length))
         }
+        // The selection is inside an element of this kind on its line: take the marks of that element away (no bold inside bold).
+        for hit in spans[m]?.matches(in: text as String, range: lines(text, sel)) ?? [] where hit.range.location <= sel.location && NSMaxRange(sel) <= NSMaxRange(hit.range) {
+            let inner = hit.range(at: 1).location != NSNotFound ? hit.range(at: 1) : hit.range(at: 2)
+            func at(_ i: Int) -> Int { min(max(i - (inner.location - hit.range.location), hit.range.location), hit.range.location + inner.length) }
+            return Edit(range: hit.range, text: text.substring(with: inner), selection: NSRange(location: at(sel.location), length: at(NSMaxRange(sel)) - at(sel.location)))
+        }
         return Edit(range: sel, text: m + text.substring(with: sel) + m, selection: NSRange(location: sel.location + n, length: sel.length))
     }
+
+    /// The inline elements that `wrap` can take away, by the mark that the app writes. Group 1 or 2 is the text inside.
+    /// ponytail: a pattern on one line, not the markdown parser. It also finds marks inside inline code.
+    private static let spans = [
+        "**": re("\\*\\*(.+?)\\*\\*|__(.+?)__"),
+        "_": re("(?<!\\*)\\*(?![*\\s])(.+?)(?<![*\\s])\\*(?!\\*)|(?<![\\w_])_(?![_\\s])(.+?)(?<![_\\s])_(?![\\w_])"),
+        "~~": re("~~(.+?)~~"),
+        "`": re("`(.+?)`"),
+    ]
 
     /// Sets or removes a line marker (heading, list, todo, quote) on each selected line.
     private static func prefix(_ c: Command, _ text: NSString, _ sel: NSRange, _ block: NSRange) -> Edit {

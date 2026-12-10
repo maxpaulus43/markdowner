@@ -64,7 +64,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     /// A file, or `markdowner://pinned` from the widget: the note that the widget shows.
-    private func open(_ url: URL) {
+    func open(_ url: URL) {
         guard url.scheme == "markdowner" else { return show(url) }
         // Off the main thread: a bookmark to a network drive can wait a long time for the drive.
         let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value
@@ -83,6 +83,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// Ticks from the widget go into the file. Then an open note reads the file again.
     func sceneDidBecomeActive(_ scene: UIScene) {
         Pinned.store.set(Settings.linkedTodos, forKey: "linked")
+        Pinned.store.set(Settings.sinkTodos, forKey: "sink")
         Look.paintMacWindows()
         shareLook()
         DispatchQueue.global(qos: .utility).async {

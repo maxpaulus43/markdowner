@@ -151,6 +151,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
                 var find = [UIAction(title: "Find in Note", image: UIImage(systemName: "magnifyingglass")) { _ in self?.find(replace: false) }]
                 if !Settings.readOnly { find.append(UIAction(title: "Find and Replace", image: UIImage(systemName: "arrow.left.arrow.right")) { _ in self?.find(replace: true) }) }
                 find.append(UIAction(title: "Command Palette", image: UIImage(systemName: "command")) { _ in self?.showPalette() })
+                find.append(UIAction(title: "Recent Notes", image: UIImage(systemName: "clock")) { _ in self?.showRecent() })
                 done([UIMenu(options: .displayInline, children: find)] + (self?.tocActions() ?? []))
             }]))
         b.accessibilityLabel = "Table of contents"
@@ -872,6 +873,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         case .cmd(.findReplace): find(replace: true)
         case .cmd(.sidebar): (splitViewController as? SidebarController)?.toggleList()
         case .cmd(.palette): showPalette()
+        case .cmd(.recent): showRecent()
         case .cmd(let c) where Shortcut.toggles[c] != nil:
             Settings.toggle(Shortcut.toggles[c]!) // `settingsChanged` does the rest
             return
@@ -938,6 +940,21 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
         present(sheet, animated: true)
     }
 
+    /// The notes that the app opened last (the list of the widget, 30 at most), without this note. A pick goes the way of a tap on the widget.
+    private func showRecent() {
+        guard loaded, presentedViewController == nil else { return }
+        let here = url.standardizedFileURL.path
+        let sheet = UIHostingController(rootView: RecentNotes(notes: Pinned.notes.filter { $0.path != here }) { [weak self] note in
+            self?.dismiss(animated: true) {
+                var link = URLComponents(string: "markdowner://note")!
+                link.queryItems = [URLQueryItem(name: "path", value: note?.path)]
+                if note != nil, let url = link.url { (self?.view.window?.windowScene?.delegate as? SceneDelegate)?.open(url) }
+            }
+        })
+        if let s = sheet.sheetPresentationController { s.detents = [.medium(), .large()] }
+        present(sheet, animated: true)
+    }
+
     @objc private func shortcut(_ k: UIKeyCommand) {
         if let c = Shortcut.command(of: k) { press(.cmd(c)) }
     }
@@ -948,6 +965,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     /// ponytail: an iPad app on a Mac has no API for the pointer, so this goes to AppKit through the runtime (as `Look.paintMacWindows`). Remove it if Apple's review refuses it.
     private var hand = false
     @objc private func hovered(_ g: UIHoverGestureRecognizer) {
+        HoverScroll.pointer(g) // the scroll bar of a wide block goes away when the pointer is not above the block
         let p = g.location(in: textView)
         let on = g.state != .ended && g.state != .cancelled && (link(at: p) != nil || todo(at: p) != nil)
         guard on || hand else { return }
@@ -978,7 +996,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
             return
         }
         guard let box = todo(at: g.location(in: textView)) else { return }
-        perform(EditorCommands.toggleTodo(in: textView.textStorage.string as NSString, box: box, linked: Settings.linkedTodos, selection: textView.selectedRange))
+        perform(EditorCommands.toggleTodo(in: textView.textStorage.string as NSString, box: box, linked: Settings.linkedTodos, sink: Settings.sinkTodos, selection: textView.selectedRange))
     }
 
     /// The range of "[ ]" or "[x]" when the point is on a todo box.
@@ -1152,6 +1170,7 @@ final class EditorViewController: UIViewController, UITextViewDelegate, NSTextLa
     private func pin(_ on: Bool) {
         guard on else { return Pinned.unpin() }
         Pinned.store.set(Settings.linkedTodos, forKey: "linked")
+        Pinned.store.set(Settings.sinkTodos, forKey: "sink")
         Pinned.pin(url)
         let alert = UIAlertController(title: "Shown in the Widget", message: "The Markdowner widgets now show this note. To add a widget, touch and hold the Home Screen, then tap Edit and Add Widget. To show a different note in one widget, touch and hold that widget and tap Edit Widget.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))

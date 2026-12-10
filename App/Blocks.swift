@@ -231,7 +231,7 @@ final class BlockHost {
     }
 
     private func scroller(_ content: UIView, frame: CGRect) -> UIScrollView {
-        let sv = UIScrollView(frame: frame)
+        let sv = HoverScroll(frame: frame)
         sv.contentSize = content.bounds.size
         sv.contentInsetAdjustmentBehavior = .never // no safe-area shift of the content
         sv.addSubview(content)
@@ -300,6 +300,49 @@ final class BlockHost {
                 if let svg { Mermaid.shared.renderSVG(svg) { done($0, $0?.size ?? .zero) } } else { done(image, natural) }
             }
         }
+    }
+}
+
+/// Mac: the scroll bar of a wide block shows only while the pointer is above the block (the owner, 2026-12-10).
+/// Apple's bar stayed on screen after the pointer left (two tries), so on the Mac this view draws its own bar. The bar takes no drag.
+/// On the iPhone and the iPad Apple's bar shows only during a scroll, as always.
+final class HoverScroll: UIScrollView {
+    private let bar = UIView()
+    /// The view that shows its bar now.
+    private static weak var shown: HoverScroll?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        guard Platform.isMac else { return }
+        showsHorizontalScrollIndicator = false
+        bar.backgroundColor = .label.withAlphaComponent(0.35)
+        bar.layer.cornerRadius = 2
+        bar.isHidden = true
+        addSubview(bar)
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// A scroll view gets a layout pass at each scroll step, so the bar follows.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !bar.isHidden, contentSize.width > bounds.width else { return bar.isHidden = true }
+        let k = bounds.width / contentSize.width
+        bar.frame = CGRect(x: contentOffset.x * (1 + k), y: bounds.maxY - 6, width: bounds.width * k, height: 4)
+        bringSubviewToFront(bar)
+    }
+
+    @objc private func hover(_ g: UIHoverGestureRecognizer) { HoverScroll.pointer(g, in: self) }
+
+    /// The pointer moved. The editor calls this too, for each move above the note:
+    /// then the bar goes away also when this view gets no "pointer left" event.
+    static func pointer(_ g: UIHoverGestureRecognizer, in view: HoverScroll? = nil) {
+        let live = g.state == .began || g.state == .changed
+        if let old = shown, !live || !old.bounds.contains(g.location(in: old)) { old.bar.isHidden = true; shown = nil }
+        guard live, let view, view.bounds.contains(g.location(in: view)) else { return }
+        shown = view
+        view.bar.isHidden = false
+        view.setNeedsLayout()
     }
 }
 

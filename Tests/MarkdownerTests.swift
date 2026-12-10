@@ -291,6 +291,36 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertNil(enter("---\ntitle: x\n---|||")) // front matter stays as it is
     }
 
+    func testMarkKeyInsideTheElementRemovesIt() {
+        XCTAssertEqual(cmd(.bold, "a **bo|||ld** c"), "a bo|||ld c")
+        XCTAssertEqual(cmd(.bold, "**bold**|||"), "bold|||") // the cursor after the hidden marks
+        XCTAssertEqual(cmd(.italic, "_a **b|||** c_"), "a **b|||** c")
+        XCTAssertEqual(cmd(.italic, "*sl|||ant*"), "sl|||ant")
+        XCTAssertEqual(cmd(.italic, "**b|||old**"), "**b_|||_old**") // bold is not italic
+        XCTAssertEqual(cmd(.strike, "~~o|||ld~~"), "o|||ld")
+        XCTAssertEqual(cmd(.code, "`c|||ode`"), "c|||ode")
+        XCTAssertEqual(cmd(.bold, "**a** b||| **c**"), "**a** b**|||** **c**") // between two elements
+    }
+
+    func testTickedItemsGoToTheBottom() {
+        func tap(_ input: String) -> String {
+            let at = (input as NSString).range(of: "@").location
+            let text = NSMutableString(string: input.replacingOccurrences(of: "@", with: ""))
+            let box = NSRange(location: text.range(of: "[", range: EditorCommands.lines(text, NSRange(location: at, length: 0))).location, length: 3)
+            let e = EditorCommands.toggleTodo(in: text, box: box, linked: true, sink: true, selection: NSRange())
+            text.replaceCharacters(in: e.range, with: e.text)
+            return text as String
+        }
+        XCTAssertEqual(tap("- [ ] a@\n  - note\n- [ ] b\n- [x] c\n\ntext"), "- [ ] b\n- [x] a\n  - note\n- [x] c\n\ntext") // nested lines move with the item
+        XCTAssertEqual(tap("- [ ] a\n- [x] b\n- [x] c@"), "- [ ] a\n- [ ] c\n- [x] b") // an open item goes back up
+        XCTAssertEqual(tap("- [ ] p\n  - [ ] x@\n- [ ] q"), "- [ ] q\n- [x] p\n  - [x] x") // the last child ticks the parent, and the parent moves
+        XCTAssertEqual(tap("Todo:\n- [ ] a@\n- [ ] b"), "Todo:\n- [ ] b\n- [x] a")
+        // The cursor stays in its line.
+        let e = EditorCommands.toggleTodo(in: "- [ ] a\n- [ ] b", box: NSRange(location: 2, length: 3), linked: true, sink: true, selection: NSRange(location: 7, length: 0))
+        XCTAssertEqual(e.selection, NSRange(location: 15, length: 0))
+        XCTAssertEqual(Pinned.toggled("- [ ] a\n- [ ] b", line: 0, expect: "- [ ] a", linked: true, sink: true), "- [ ] b\n- [x] a")
+    }
+
     func testButtons() {
         XCTAssertEqual(cmd(.bold, "a |||b"), "a **|||**b")
         // Spaces at the ends of the selection stay outside the marks.

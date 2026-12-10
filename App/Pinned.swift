@@ -166,7 +166,7 @@ enum Pinned {
 
     /// `text` with the box of line `number` ticked or unticked. `expect` is the line as the widget showed it.
     /// When the line moved, the one line with the same text is used. Nil when there is no such line: then nothing changes.
-    static func toggled(_ text: String, line number: Int, expect: String, linked: Bool) -> String? {
+    static func toggled(_ text: String, line number: Int, expect: String, linked: Bool, sink: Bool = false) -> String? {
         let all = text.components(separatedBy: "\n")
         guard let at = find(all, number, expect) else { return nil }
         let ns = text as NSString
@@ -174,7 +174,7 @@ enum Pinned {
         guard let m = lineRE.firstMatch(in: all[at], range: NSRange(location: 0, length: (all[at] as NSString).length)),
               m.range(at: 2).location != NSNotFound else { return nil }
         let box = NSRange(location: start + m.range(at: 2).location, length: 3)
-        let edit = EditorCommands.toggleTodo(in: ns, box: box, linked: linked, selection: NSRange())
+        let edit = EditorCommands.toggleTodo(in: ns, box: box, linked: linked, sink: sink, selection: NSRange())
         return ns.replacingCharacters(in: edit.range, with: edit.text)
     }
 
@@ -210,7 +210,7 @@ enum Pinned {
         switch w.count > 3 ? w[3] : "" {
         case "add": added(text, item: w[2])
         case "remove": removed(text, line: Int(w[1]) ?? -1, expect: w[2])
-        default: toggled(text, line: Int(w[1]) ?? -1, expect: w[2], linked: store.bool(forKey: "linked"))
+        default: toggled(text, line: Int(w[1]) ?? -1, expect: w[2], linked: store.bool(forKey: "linked"), sink: store.bool(forKey: "sink"))
         }
     }
 

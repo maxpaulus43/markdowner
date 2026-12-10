@@ -20,6 +20,7 @@ enum Key {
             case .findReplace: return ("arrow.left.arrow.right", "", "Find and Replace")
             case .sidebar: return ("sidebar.left", "", "Show or Hide Sidebar")
             case .palette: return ("command", "", "Command Palette")
+            case .recent: return ("clock", "", "Recent Notes")
             case .livePreview: return ("eye", "", "Live Preview On or Off")
             case .tableEditor: return ("tablecells", "", "Table Editor On or Off")
             case .readOnly: return ("lock", "", "Read Only On or Off")
@@ -109,6 +110,7 @@ struct Shortcut {
         .init(input: "f", flags: [.command, .alternate], command: .findReplace),
         .init(input: "s", flags: [.command, .alternate], command: .sidebar), // the same keys as in Apple Notes
         .init(input: "p", flags: [.command, .shift], command: .palette),
+        .init(input: "o", flags: [.command, .shift], command: .recent),
         .init(input: "p", flags: [.command, .alternate], command: .livePreview),
         .init(input: "g", flags: [.command, .alternate], command: .tableEditor),
         .init(input: "e", flags: [.command, .alternate], command: .readOnly),
@@ -135,7 +137,7 @@ struct Shortcut {
     ]
 
     /// Commands that are not text edits. The editor has them always, also with no cursor and in read only; `SidebarController` has the sidebar.
-    static let app: Set<Command> = [.find, .findReplace, .sidebar, .palette, .livePreview, .tableEditor, .readOnly, .linkedTodos]
+    static let app: Set<Command> = [.find, .findReplace, .sidebar, .palette, .recent, .livePreview, .tableEditor, .readOnly, .linkedTodos]
     /// The commands that turn a switch of Settings on and off, with the UserDefaults key of the switch.
     static let toggles: [Command: String] = [.livePreview: "livePreview", .tableEditor: "richTables", .readOnly: "readOnly", .linkedTodos: "linkedTodos"]
 
