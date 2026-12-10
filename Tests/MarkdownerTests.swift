@@ -405,6 +405,20 @@ final class EditorCommandTests: XCTestCase {
         XCTAssertNil(Pinned.toggled(note, line: 2, expect: "- [ ] Eggs", linked: false))
     }
 
+    func testTodoListAddAndRemove() {
+        let note = "# List\n\n- [ ] Milk\n  - [x] Oat\n\nPlain\n"
+        // A new item goes below the last checkbox, also a nested one.
+        XCTAssertEqual(Pinned.added(note, item: " Eggs\nand ham "), "# List\n\n- [ ] Milk\n  - [x] Oat\n- [ ] Eggs and ham\n\nPlain\n")
+        // No checkbox in the note: the end, and the note keeps its last line end.
+        XCTAssertEqual(Pinned.added("Plain\n", item: "Eggs"), "Plain\n- [ ] Eggs\n")
+        XCTAssertEqual(Pinned.added("", item: "Eggs"), "- [ ] Eggs\n")
+        // Remove takes one line, finds a line that moved, and does nothing when the line is gone.
+        XCTAssertEqual(Pinned.removed(note, line: 2, expect: "- [ ] Milk"), "# List\n\n  - [x] Oat\n\nPlain\n")
+        XCTAssertEqual(Pinned.removed(note, line: 0, expect: "  - [x] Oat"), "# List\n\n- [ ] Milk\n\nPlain\n")
+        XCTAssertNil(Pinned.removed(note, line: 2, expect: "- [ ] Eggs"))
+        XCTAssertEqual(Pinned.lines(note, max: .max).map(\.done), [nil, false, true, nil])
+    }
+
     func testFuzzySearch() {
         XCTAssertEqual(EditorCommands.fuzzy("pan", in: "Pancakes"), 0)
         XCTAssertEqual(EditorCommands.fuzzy("CAKE", in: "Pancakes"), 3)

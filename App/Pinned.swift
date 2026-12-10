@@ -52,9 +52,10 @@ enum Pinned {
     static func text(_ path: String) -> String { copy(path).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
     private static func setText(_ path: String, _ new: String) { if let url = copy(path) { try? Data(new.utf8).write(to: url, options: .atomic) } }
 
-    /// Ticks from the widget that are not in the real file yet: path, line number, the line text before the tick.
+    /// Changes from the widget and from Siri that are not in the real file yet: path, line number, the line text
+    /// before the change, and the kind ("add", "remove"; no kind is a tick). For "add" the text is the new item.
     private static var waiting: [[String]] {
-        get { (store.array(forKey: "waiting") as? [[String]] ?? []).filter { $0.count == 3 } }
+        get { (store.array(forKey: "waiting") as? [[String]] ?? []).filter { $0.count >= 3 } }
         set { store.set(newValue, forKey: "waiting") }
     }
 
@@ -135,6 +136,8 @@ enum Pinned {
         var raw: String
         /// Columns of white space before the mark (a tab is 4). A nested item has more.
         var indent = 0
+        /// Nil when the line is not a checkbox.
+        var done: Bool? { if case .todo(let done) = kind { done } else { nil } }
     }
 
     private static let lineRE = try! NSRegularExpression(pattern: "^[ \\t]*(?:(#{1,6})[ \\t]+|(?:[-*+]|\\d{1,9}[.)])[ \\t]+(\\[[ xX]\\])[ \\t]+|([-*+])[ \\t]+)")
@@ -165,12 +168,7 @@ enum Pinned {
     /// When the line moved, the one line with the same text is used. Nil when there is no such line: then nothing changes.
     static func toggled(_ text: String, line number: Int, expect: String, linked: Bool) -> String? {
         let all = text.components(separatedBy: "\n")
-        var at = number
-        if !(all.indices.contains(at) && all[at] == expect) {
-            let same = all.indices.filter { all[$0] == expect }
-            guard same.count == 1 else { return nil }
-            at = same[0]
-        }
+        guard let at = find(all, number, expect) else { return nil }
         let ns = text as NSString
         let start = all[..<at].reduce(0) { $0 + ($1 as NSString).length + 1 }
         guard let m = lineRE.firstMatch(in: all[at], range: NSRange(location: 0, length: (all[at] as NSString).length)),
@@ -180,14 +178,58 @@ enum Pinned {
         return ns.replacingCharacters(in: edit.range, with: edit.text)
     }
 
-    /// A tap on a box in the widget. It changes the copy and returns at once; the file write follows.
-    static func tick(_ path: String, line: Int, expect: String) {
-        lock.withLock {
-            guard let new = toggled(text(path), line: line, expect: expect, linked: store.bool(forKey: "linked")) else { return }
-            setText(path, new)
-            waiting.append([path, String(line), expect])
+    /// Where line `number` with the text `expect` is now. When the line moved, the one line with the same text is used.
+    private static func find(_ all: [String], _ number: Int, _ expect: String) -> Int? {
+        if all.indices.contains(number), all[number] == expect { return number }
+        let same = all.indices.filter { all[$0] == expect }
+        return same.count == 1 ? same[0] : nil
+    }
+
+    /// `text` with a new open checkbox `item`, below the last checkbox line. A note with no checkbox gets it at the end.
+    /// ponytail: lines that belong to the last checkbox (nested bullets, more text) end up below the new item.
+    static func added(_ text: String, item: String) -> String {
+        var all = text.components(separatedBy: "\n")
+        let new = "- [ ] " + item.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        if let last = lines(text, max: .max).last(where: { $0.done != nil }) { all.insert(new, at: last.number + 1) }
+        else if all.last == "" { all.insert(new, at: all.count - 1) }
+        else { all.append(new) }
+        return all.joined(separator: "\n")
+    }
+
+    /// `text` without line `number`. Nil when the line is gone (see `find`).
+    /// ponytail: only that one line. Items nested below it stay.
+    static func removed(_ text: String, line number: Int, expect: String) -> String? {
+        var all = text.components(separatedBy: "\n")
+        guard let at = find(all, number, expect) else { return nil }
+        all.remove(at: at)
+        return all.joined(separator: "\n")
+    }
+
+    /// One entry of the waiting list done on `text`. Nil when its line is gone.
+    private static func applied(_ w: [String], to text: String) -> String? {
+        switch w.count > 3 ? w[3] : "" {
+        case "add": added(text, item: w[2])
+        case "remove": removed(text, line: Int(w[1]) ?? -1, expect: w[2])
+        default: toggled(text, line: Int(w[1]) ?? -1, expect: w[2], linked: store.bool(forKey: "linked"))
         }
-        sync([path], wait: 0)
+    }
+
+    /// A change from the widget or from Siri. It changes the copy and puts the change on the waiting list.
+    /// Call `sync` after it. False when the line is gone: then nothing changes.
+    @discardableResult
+    static func change(_ path: String, line: Int = 0, _ expect: String, kind: String = "") -> Bool {
+        lock.withLock {
+            let entry = [path, String(line), expect, kind]
+            guard let new = applied(entry, to: text(path)) else { return false }
+            setText(path, new)
+            waiting.append(entry)
+            return true
+        }
+    }
+
+    /// A tap on a box in the widget. It returns at once; the file write follows.
+    static func tick(_ path: String, line: Int, expect: String) {
+        if change(path, line: line, expect) { sync([path], wait: 0) }
     }
 
     /// The notes that the app brings up to date when it becomes active.
@@ -195,16 +237,13 @@ enum Pinned {
     /// when the app opens the note or when the widget itself can read the file.
     static var due: [String] { Array(Set(waiting.map { $0[0] } + [pinnedPath].filter { !$0.isEmpty })) }
 
-    /// Writes the waiting ticks into the real file, then takes the file text as the new copy.
+    /// Writes the waiting changes into the real file, then takes the file text as the new copy.
     /// Returns true when it changed the file. Does nothing when this process cannot open the file.
     private static func syncNow(_ path: String) -> Bool {
         guard let url = url(path) else { return false }
         let file = NoteFile(url: url)
         guard let disk = try? file.load() else { return false }
-        let linked = store.bool(forKey: "linked")
-        func apply(_ ticks: [[String]], to text: String) -> String {
-            ticks.reduce(text) { toggled($0, line: Int($1[1]) ?? -1, expect: $1[2], linked: linked) ?? $0 }
-        }
+        func apply(_ ticks: [[String]], to text: String) -> String { ticks.reduce(text) { applied($1, to: $0) ?? $0 } }
         let ticks = lock.withLock { waiting.filter { $0[0] == path } }
         let new = apply(ticks, to: disk)
         if new != disk { guard (try? file.save(new)) == .saved else { return false } }

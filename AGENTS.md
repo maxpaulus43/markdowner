@@ -28,6 +28,7 @@ An iOS markdown editor. It started as a personal app. Since 2026-12-03 the goal 
 | Long press menus | Apple context menu (agreed 2026-12-04). Table cell (only while no keyboard is up): copy cell, copy table, add row above / below, add column before / after, delete row, delete column, delete table. Code block: copy code, copy as markdown, delete. Picture and diagram: view, copy picture, share, delete; a diagram also has "Edit Source". Link (only while no keyboard is up): open, copy link, share, edit link. Read only: no delete and no edit items. No menu on a checkbox or a heading (refused by the owner). A long press on plain text stays the iOS text selection. |
 | Navigation | A note slides in from the right. Back button and swipe from the left edge both save and close. The header (back, contents, settings) hides when the user scrolls down or types. It shows again when the user scrolls up or is at the top of the note (agreed 2026-12-03). |
 | Widget | Agreed 2026-12-05. A home screen widget shows the first lines of one note. The user picks the note in the app: export menu > "Show in Widget" (the same item removes it). A tap on a circle in the widget ticks the item, with the linked checkboxes rule. A tap on other places opens the note in the app. Each widget can show a different note: long press > Edit Widget > Note lists the 30 notes that the app opened last. "Show in Widget" in the app makes all widgets show that note at once, also widgets with a choice (the owner: the other way was too many steps). A new choice in a widget ends that. A widget with no choice and no pin shows the newest note. The widget has the colors and the font of the app theme. Sizes: small, medium, large, extra large. |
+| Siri | The owner, 2026-12-10. Four commands for the checkboxes of the note that the widget shows: read the open items, add an item, mark an item as done, remove an item (Siri asks first). They are App Shortcuts, so they are also in the Shortcuts app and in Spotlight with no setup. The app name must be in the sentence (Apple's rule). |
 | Conflict | On open and on resume, compare the file on disk with the version loaded. If it changed and there are local edits, show one alert: keep this version / keep the other version / keep both (writes the other as a copy next to the file). |
 
 Conflict note: the owner's answer was "ask the user". The three-button alert is the agent's reading of that answer.
@@ -100,7 +101,8 @@ P1 open (keep the door open)
 | `App/Export.swift` | Export: markdown to one HTML file (script in the hidden web view of `Mermaid`: marked, Mermaid, MathJax; script and event attributes of the note are removed), HTML to PDF pages (a second web view with JavaScript off and a print renderer). Also: EPUB (`epub`, with the zip writer `zip`), one long picture (`image`), the clipboard item for rich text (`rich`). |
 | `App/Paste.swift` | Paste of formatted text: the script that makes markdown from the HTML of the clipboard. Tested. |
 | `App/NoteFile.swift` | Read, write, conflict detection. No UI. |
-| `App/Pinned.swift` | The note of the widget (the app and the widget both compile it): copy of the text in the app group, lines for the widget, tick, the waiting ticks and `sync` to the real file. Tested. |
+| `App/Pinned.swift` | The note of the widget (the app and the widget both compile it): copy of the text in the app group, lines for the widget, tick, add and remove of an item (Siri), the waiting changes and `sync` to the real file. Tested. |
+| `App/Siri.swift` | The four Siri commands (App Intents), the item entity and the sentences (`TodoShortcuts`). App target only. |
 | `Widget/NoteWidget.swift` | The widget (target `MarkdownerWidget`): timeline, view, the intent `TickTodo`. |
 
 How live preview works: the text view always holds the raw markdown. Markers get a 0.1 pt clear font when the cursor is not in their element. Tables, images and diagrams hide their source the same way; the first source line gets the height of the overlay view that sits on top.
@@ -207,6 +209,18 @@ All features in this part are released, or are in version 1.6 (in review). The p
 - How the pin wins: `Pinned.pin` asks `WidgetCenter.getCurrentConfigurations` for the choices of the widgets and keeps them in `picks`. `Pinned.note` shows the pinned note while the choice of the widget is in `picks`. A choice that is not there was made after the pin, so it ends the pin (`unpin`).
 - Look: the app shares it in `Pinned.look` (`shareLook` in `SceneDelegate`: 11 colors, empty for the System theme; font kind; family). `WidgetLook` in the widget reads it.
 - Known gaps: 13 lines at most (5 in the small and medium sizes). A note that left the list of 30 shows "No note yet". Seen in the simulator: the home screen drew the widget one tick late until the page came on screen again, and the first tap after the home screen comes up was lost.
+
+### Siri (`App/Siri.swift`)
+
+- Not released: it comes after version 1.6. Proof: `proof/119` to `124` (the Shortcuts app in the simulator).
+- The list is `Pinned.note(nil)`: the note of "Show in Widget", or the newest note.
+- A change goes the way of a tick in the widget: `Pinned.change` changes the copy and puts an entry on the waiting list (a fourth value gives the kind: "add", "remove", none for a tick), then `sync` writes the file through `NoteFile`. So a change also works while the file is out of reach; it waits for the app.
+- Pure parts in `Pinned` (tested): `added` (below the last checkbox line, or at the end of the note), `removed` (that one line; nested items stay).
+- An item is a `TodoEntity`; its id is the item text without the checkbox. `MarkTodo` and `RemoveTodo` have the item in the sentence. Siri knows the item names from `TodoShortcuts.updateAppShortcutParameters()`: after each command and each time the app becomes active.
+- "Add" cannot have the text in the first sentence (Apple: no free text in a sentence). Siri asks "What do you want to add?".
+- The sentences in `TodoShortcuts` are a contract after a release: add new ones, do not change or remove one.
+- Not checked: Siri by voice (the simulator has none), a real phone, a locked phone, a note on a network drive or in iCloud, Spotlight, the iPad, the Mac.
+- Not there: untick an item, a list other than the widget note, sentences in other languages.
 
 ### Export (`App/Export.swift`)
 

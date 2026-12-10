@@ -87,6 +87,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         shareLook()
         DispatchQueue.global(qos: .utility).async {
             if Pinned.sync(Pinned.due, wait: 10) { DispatchQueue.main.async { NotificationCenter.default.post(name: Pinned.changed, object: nil) } }
+            TodoShortcuts.updateAppShortcutParameters() // Siri learns the item names of the list
         }
     }
 }
